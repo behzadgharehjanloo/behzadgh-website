@@ -353,10 +353,9 @@ test("private section navigation is accessible and contains no subscriber data",
   const navigation = fs.readFileSync("components/AdminSectionNav.tsx", "utf8");
   const page = dashboardPage();
   for (const id of ["overview", "growth", "velocity", "sources", "delivery", "activity", "subscribers", "milestones", "audience-snapshot"]) {
-    assert.match(navigation, new RegExp(`\\[?"${id}"|#\\$\\{id\\}`));
     assert.match(page, new RegExp(`id="${id}"`));
   }
-  assert.match(navigation, /aria-label="Dashboard sections"/);
+  assert.match(navigation, /aria-label="Administration"/);
   assert.match(navigation, /aria-current=/);
   assert.doesNotMatch(navigation, /email|subscriber\.email|loadAdminDashboard|fetch\(/i);
   assert.doesNotMatch(fs.readFileSync("components/Header.tsx", "utf8"), /AdminSectionNav|\/admin/);
@@ -379,7 +378,7 @@ test("charts and source visualization use the real aggregated dashboard series",
 });
 
 test("subscriber records retain accessible responsive table and mobile card views", () => {
-  const page = dashboardPage();
+  const page = fs.readFileSync("app/admin/(protected)/subscribers/page.tsx", "utf8");
   assert.match(page, /hidden overflow-x-auto[\s\S]*md:block/);
   assert.match(page, /md:hidden/);
   assert.match(page, /aria-label="Status"/);

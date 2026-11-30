@@ -1,3 +1,4 @@
+import {studioEnabled} from "@/lib/notes-studio";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AdminGrowthChart } from "@/components/AdminGrowthChart";
@@ -162,12 +163,15 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const filters = parseAdminFilters(await searchParams);
   const dashboard = await loadAdminDashboard((text, params) => query<Record<string, unknown>>(text, params), filters);
   const overview = dashboard.overview;
+  const published=studioEnabled()?Number((await query<{count:number}>("SELECT COUNT(*)::int AS count FROM studio_notes WHERE state='published'"))[0]?.count??0):null;
   const lowData = overview.total <= 2 || dashboard.growth.filter((point) => point.signups > 0).length <= 1;
   const rangeLabels: Record<string, string> = { "7": "7D", "30": "30D", "90": "90D", "365": "1Y", all: "All" };
 
   const metrics = [
+    ["Published notes", published===null?"—":String(published), published===null?"Notes Studio disabled":"Published in Notes Studio"],
     ["Total subscribers", overview.total.toLocaleString(), overview.firstSubscriberAt ? `Tracking since ${formatAdminDate(overview.firstSubscriberAt)}` : "No subscribers yet"],
     ["Active subscribers", overview.active.toLocaleString(), `${overview.pending} pending · ${overview.suppressed} suppressed`],
+    ["Unsubscribed users", overview.unsubscribed.toLocaleString(), "All time"],
     ["Net growth this month", signed(overview.netThisMonth), comparisonText(overview.netThisMonth, overview.netPreviousMonth, "previous month")],
     ["Growth rate this month", formatPercent(overview.growthRateThisMonth, 1), overview.growthRateThisMonth === null ? "Not enough prior data" : "Based on audience at month start"],
     ["Welcome delivery rate", formatPercent(dashboard.delivery.deliveryRate, 1), dashboard.delivery.total ? `${dashboard.delivery.sent} of ${dashboard.delivery.total} welcome emails sent` : "No welcome deliveries yet"],
@@ -182,16 +186,14 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="mx-auto w-full max-w-[1540px] px-3 pb-20 pt-4 sm:px-6 lg:px-8">
-      <div className="lg:grid lg:grid-cols-[178px_minmax(0,1fr)] lg:gap-6">
-        <aside className="z-20 -mx-3 border-y border-line bg-[#faf6ee]/95 px-2 py-2 backdrop-blur sm:-mx-6 sm:px-5 lg:static lg:mx-0 lg:border-y-0 lg:border-r lg:bg-transparent lg:px-0 lg:pr-4 lg:pt-5 lg:backdrop-blur-none">
-          <AdminSectionNav />
-        </aside>
+      <div className="">
+
 
         <div className="min-w-0 pt-5">
           <header className="flex flex-col gap-4 border-b border-line pb-5 xl:flex-row xl:items-end xl:justify-between">
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#8b692f]">Private audience intelligence</p>
-              <h1 className="mt-1.5 font-serif text-4xl leading-tight text-[#0b1d33] sm:text-[2.75rem]">Newsletter Dashboard</h1>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#8b692f]">Behzad Gharehjanloo · Steven Jones</p>
+              <h1 className="mt-1.5 font-serif text-4xl leading-tight text-[#0b1d33] sm:text-[2.75rem]">Overview</h1>
               <p className="mt-1.5 text-xs leading-5 text-muted">Audience growth, delivery health, and recent activity.</p>
             </div>
             <div className="flex flex-wrap items-center gap-3 xl:justify-end">
@@ -262,21 +264,14 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             </section>
 
             <section id="activity" tabIndex={-1} aria-labelledby="activity-heading" className={`${panel} scroll-mt-48 p-4 md:scroll-mt-28`}>
-              <div id="activity-heading"><PanelHeading eyebrow="Recent activity" copy="Newest recorded events." /></div>
+              <Link href="/admin/activity" className="float-right text-xs">View All</Link><div id="activity-heading"><PanelHeading eyebrow="Recent activity" copy="Newest recorded events." /></div>
               <ol className="mt-3 divide-y divide-line">
-                {dashboard.recentActivity.length ? dashboard.recentActivity.slice(0, 6).map((activity, index) => <li key={`${activity.type}-${activity.email}-${activity.occurredAt}-${index}`} className="grid grid-cols-[22px_1fr_auto] gap-2 py-3"><span aria-hidden="true" className={`mt-0.5 grid h-5 w-5 place-items-center rounded-full text-[9px] font-semibold text-white ${activity.type.includes("failed") || activity.type.includes("unsubscribed") ? "bg-[#9c6a52]" : "bg-[#4f8a58]"}`}>{activity.type === "welcome_sent" ? "✓" : activity.type === "subscriber_joined" ? "+" : "·"}</span><div className="min-w-0"><p className="text-[11px] font-semibold text-[#0b1d33]"><ActivityLabel type={activity.type} /></p><p className="mt-0.5 truncate text-[10px] text-muted" title={activity.email}>{activity.email}</p></div><time dateTime={asDate(activity.occurredAt)?.toISOString()} className="whitespace-nowrap text-[9px] text-muted">{formatAdminDate(activity.occurredAt)}</time></li>) : <li className="py-5 text-xs text-muted">Activity appears after the first subscriber event.</li>}
+                {dashboard.recentActivity.length ? dashboard.recentActivity.slice(0, 5).map((activity, index) => <li key={`${activity.type}-${activity.email}-${activity.occurredAt}-${index}`} className="grid grid-cols-[22px_1fr_auto] gap-2 py-3"><span aria-hidden="true" className={`mt-0.5 grid h-5 w-5 place-items-center rounded-full text-[9px] font-semibold text-white ${activity.type.includes("failed") || activity.type.includes("unsubscribed") ? "bg-[#9c6a52]" : "bg-[#4f8a58]"}`}>{activity.type === "welcome_sent" ? "✓" : activity.type === "subscriber_joined" ? "+" : "·"}</span><div className="min-w-0"><p className="text-[11px] font-semibold text-[#0b1d33]"><ActivityLabel type={activity.type} /></p><p className="mt-0.5 truncate text-[10px] text-muted" title={activity.email}>{activity.email}</p></div><time dateTime={asDate(activity.occurredAt)?.toISOString()} className="whitespace-nowrap text-[9px] text-muted">{formatAdminDate(activity.occurredAt)}</time></li>) : <li className="py-5 text-xs text-muted">Activity appears after the first subscriber event.</li>}
               </ol>
             </section>
           </div>
 
-          <section id="subscribers" tabIndex={-1} aria-labelledby="subscribers-heading" className={`${panel} mt-4 scroll-mt-48 p-4 md:scroll-mt-28 sm:p-5`}>
-            <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-              <div id="subscribers-heading"><PanelHeading eyebrow="Subscribers" copy={`${dashboard.filteredCount.toLocaleString()} matching record${dashboard.filteredCount === 1 ? "" : "s"}, newest first.`} /></div>
-              <form method="get" action="/admin" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(200px,1fr)_150px_190px_auto] lg:items-end"><input type="hidden" name="range" value={dashboard.selectedRange} />{filters.compare ? <input type="hidden" name="compare" value="1" /> : null}<label className="text-[10px] font-semibold text-[#0b1d33]"><span className="sr-only">Email starts with</span><input name="search" type="search" defaultValue={filters.search} placeholder="Search by email…" maxLength={254} autoComplete="off" className="min-h-10 w-full rounded-md border border-line bg-[#fbf8f2] px-3 text-xs font-normal outline-none placeholder:text-muted focus:border-[#a67c35] focus:ring-2 focus:ring-[#a67c35]/20" /></label><label className="text-[10px] font-semibold text-[#0b1d33]"><span className="sr-only">Status</span><select name="status" aria-label="Status" defaultValue={filters.status} className="min-h-10 w-full rounded-md border border-line bg-[#fbf8f2] px-3 text-xs font-normal outline-none focus:border-[#a67c35]"><option value="all">All statuses</option>{ADMIN_STATUSES.map((status) => <option key={status} value={status}>{titleCase(status)}</option>)}</select></label><label className="text-[10px] font-semibold text-[#0b1d33]"><span className="sr-only">Source</span><select name="source" aria-label="Source" defaultValue={filters.source} className="min-h-10 w-full rounded-md border border-line bg-[#fbf8f2] px-3 text-xs font-normal outline-none focus:border-[#a67c35]"><option value="all">All sources</option>{dashboard.sources.map((source) => <option key={source.source} value={source.source}>{sourceLabel(source.source)}</option>)}</select></label><button type="submit" className="min-h-10 rounded-md bg-[#0b1d33] px-5 text-xs font-semibold text-[#fffaf1] transition hover:bg-[#17304d] focus:outline-none focus:ring-2 focus:ring-[#a67c35]/50">Apply</button></form>
-            </div>
-            {dashboard.subscribers.length === 0 ? <div className="mt-4 rounded-lg border border-dashed border-line bg-[#fbf8f2] px-5 py-8 text-center"><p className="font-serif text-xl text-[#0b1d33]">No subscribers found.</p><p className="mt-1 text-xs text-muted">Adjust the email, status, or source filter.</p></div> : <><div className="mt-4 hidden overflow-x-auto rounded-lg border border-line md:block"><table className="w-full min-w-[1040px] border-collapse bg-[#fffdf8] text-left text-[10px]"><thead className="bg-[#eee5d8] text-[#0b1d33]"><tr>{["Email", "Joined", "Status", "Source", "Welcome status", "Welcome sent", "Unsubscribed"].map((heading) => <th key={heading} scope="col" className="px-3 py-2.5 font-semibold">{heading}</th>)}</tr></thead><tbody>{dashboard.subscribers.map((subscriber) => <tr key={subscriber.id} className="border-t border-line/80 align-top"><td className="max-w-[250px] break-all px-3 py-3 font-medium text-[#0b1d33]">{subscriber.email}</td><td className="whitespace-nowrap px-3 py-3 text-muted">{formatAdminDate(subscriber.created_at)}</td><td className="px-3 py-3"><span className="inline-flex rounded-full border border-[#b9cbae] bg-[#edf4e9] px-2 py-0.5 font-semibold capitalize text-[#315537]">{subscriber.status}</span></td><td className="px-3 py-3 text-muted">{sourceLabel(subscriber.consent_source)}</td><td className="px-3 py-3 capitalize text-muted">{titleCase(subscriber.welcome_status)}</td><td className="whitespace-nowrap px-3 py-3 text-muted">{formatAdminDate(subscriber.welcome_sent_at)}</td><td className="whitespace-nowrap px-3 py-3 text-muted">{formatAdminDate(subscriber.unsubscribed_at)}</td></tr>)}</tbody></table></div><div className="mt-4 grid gap-2 md:hidden">{dashboard.subscribers.map((subscriber) => <article key={subscriber.id} className="rounded-lg border border-line bg-[#fbf8f2] p-3"><div className="flex items-start justify-between gap-3"><p className="break-all text-xs font-semibold text-[#0b1d33]">{subscriber.email}</p><span className="rounded-full border border-[#b9cbae] bg-[#edf4e9] px-2 py-0.5 text-[9px] font-semibold capitalize text-[#315537]">{subscriber.status}</span></div><dl className="mt-3 grid grid-cols-2 gap-3 text-[10px]"><div><dt className="text-muted">Joined</dt><dd className="mt-0.5 text-[#0b1d33]">{formatAdminDate(subscriber.created_at)}</dd></div><div><dt className="text-muted">Source</dt><dd className="mt-0.5 text-[#0b1d33]">{sourceLabel(subscriber.consent_source)}</dd></div><div><dt className="text-muted">Welcome</dt><dd className="mt-0.5 text-[#0b1d33]">{titleCase(subscriber.welcome_status)}</dd></div><div><dt className="text-muted">Unsubscribed</dt><dd className="mt-0.5 text-[#0b1d33]">{formatAdminDate(subscriber.unsubscribed_at)}</dd></div></dl></article>)}</div></>}
-            {dashboard.pageCount > 1 ? <nav aria-label="Subscriber pagination" className="mt-4 flex items-center justify-between gap-4 text-xs">{dashboard.page > 1 ? <Link href={withFilters(filters, { range: dashboard.selectedRange, page: dashboard.page - 1 })} className="font-medium text-[#0b1d33] underline">Previous</Link> : <span className="text-muted/60">Previous</span>}<span className="text-muted">Page {dashboard.page} of {dashboard.pageCount}</span>{dashboard.page < dashboard.pageCount ? <Link href={withFilters(filters, { range: dashboard.selectedRange, page: dashboard.page + 1 })} className="font-medium text-[#0b1d33] underline">Next</Link> : <span className="text-muted/60">Next</span>}</nav> : null}
-          </section>
+<section id="subscribers" className={panel+" mt-4 p-4"}><div className="flex justify-between"><h2>Recent Subscribers</h2><Link href="/admin/subscribers">View All</Link></div><ul>{dashboard.subscribers.slice(0,5).map(person=><li key={person.id} className="flex flex-wrap justify-between gap-2 border-b border-line py-3 text-xs"><span className="break-all">{person.email}</span><span>{person.status} · {formatAdminDate(person.created_at)}</span></li>)}</ul>{!dashboard.subscribers.length?<p>No subscribers yet.</p>:null}</section>
 
           <div className="mt-4 grid items-stretch gap-4">
             <section id="milestones" tabIndex={-1} aria-labelledby="milestones-heading" className={`${panel} scroll-mt-48 p-4 md:scroll-mt-28`}>
