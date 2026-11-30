@@ -1,6 +1,7 @@
 export const ADMIN_PAGE_SIZE: number;
 export const ADMIN_STATUSES: string[];
-export const ADMIN_RANGES: string[];
+export type AdminRange = "7" | "30" | "183" | "365" | "1826" | "all";
+export const ADMIN_RANGES: AdminRange[];
 export const REPORTING_TIME_ZONE: "America/New_York";
 export const AUDIENCE_MILESTONES: number[];
 
