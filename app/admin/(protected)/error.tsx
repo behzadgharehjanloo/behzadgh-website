@@ -1,0 +1,1 @@
+"use client";export default function Error({reset}:{reset:()=>void}){return <div role="alert" className="p-6"><p>Administration data could not be loaded.</p><button onClick={reset} className="mt-3 underline">Try again</button></div>}

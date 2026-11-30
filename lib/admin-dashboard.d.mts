@@ -156,3 +156,5 @@ export function loadAdminCsvRows(
 ): Promise<Record<string, unknown>[]>;
 export function csvEscape(value: unknown): string;
 export function subscribersToCsv(rows: Record<string, unknown>[]): string;
+
+export const RECENT_ACTIVITY_QUERY:string;
