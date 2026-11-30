@@ -30,7 +30,7 @@ import {
 import { adminCookiePolicy, adminSessionIsValid } from "../lib/admin-session-policy.mjs";
 import { subscribersToExcel } from "../lib/admin-excel.mjs";
 
-const dashboardPage = () => fs.readFileSync("app/admin/(protected)/page.tsx", "utf8");
+const dashboardPage = () => fs.readFileSync("app/admin/(protected)/page.tsx", "utf8") + fs.readFileSync("components/admin/AdminAudienceGrowth.tsx", "utf8");
 
 test("admin dates use New York time with automatic daylight-saving abbreviations", () => {
   assert.equal(ADMIN_TIME_ZONE, "America/New_York");
