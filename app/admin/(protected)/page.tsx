@@ -148,16 +148,6 @@ function StatusItem({ label, value, attention = false }: { label: string; value:
   );
 }
 
-function ActivityLabel({ type }: { type: string }) {
-  const labels: Record<string, string> = {
-    subscriber_joined: "Subscriber joined",
-    welcome_sent: "Welcome email sent",
-    subscriber_unsubscribed: "Subscriber unsubscribed",
-    welcome_failed: "Welcome delivery failed"
-  };
-  return <>{labels[type] ?? titleCase(type)}</>;
-}
-
 export default async function AdminPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdmin();
   const filters = parseAdminFilters(await searchParams);
@@ -165,7 +155,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const overview = dashboard.overview;
   const published=studioEnabled()?Number((await query<{count:number}>("SELECT COUNT(*)::int AS count FROM studio_notes WHERE state='published'"))[0]?.count??0):null;
   const lowData = overview.total <= 2 || dashboard.growth.filter((point) => point.signups > 0).length <= 1;
-  const rangeLabels: Record<string, string> = { "7": "7D", "30": "30D", "90": "90D", "365": "1Y", all: "All" };
+  const rangeLabels: Record<string, string> = { "7": "7D", "30": "1M", "183": "6M", "365": "1Y", "1826": "5Y", all: "All" };
 
   const metrics = [
     ["Published notes", published===null?"—":String(published), published===null?"Notes Studio disabled":"Published in Notes Studio"],
@@ -194,7 +184,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#8b692f]">Behzad Gharehjanloo · Steven Jones</p>
               <h1 className="mt-1.5 font-serif text-4xl leading-tight text-[#0b1d33] sm:text-[2.75rem]">Overview</h1>
-              <p className="mt-1.5 text-xs leading-5 text-muted">Audience growth, delivery health, and recent activity.</p>
+              <p className="mt-1.5 text-xs leading-5 text-muted">Audience growth and subscriber health.</p>
             </div>
             <div className="flex flex-wrap items-center gap-3 xl:justify-end">
               <p className="mr-1 text-[10px] text-muted">Last updated <time dateTime={asDate(overview.generatedAt)?.toISOString()}>{formatAdminDate(overview.generatedAt)}</time></p>
@@ -218,14 +208,14 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           </section>
 
           <div className="mt-5 grid items-stretch gap-4">
-            <section id="growth" tabIndex={-1} aria-labelledby="growth-heading" className={`${panel} scroll-mt-48 p-4 md:scroll-mt-28 sm:p-5`}>
+            <section id="growth" tabIndex={-1} aria-labelledby="growth-heading" className={`${panel} min-h-[580px] scroll-mt-48 p-4 md:scroll-mt-28 sm:p-5`}>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div id="growth-heading"><PanelHeading eyebrow="Audience growth" copy={`Historical active audience · ${dashboard.growthGranularity} · America/New_York`} /></div>
                 <div className="flex flex-wrap items-center gap-2">
                   <nav aria-label="Growth range" className="inline-flex w-fit shrink-0 gap-0.5 rounded-full border border-line bg-[#f3ece1] p-0.5">
-                    {ADMIN_RANGES.map((range) => <Link key={range} href={withFilters(filters, { range, page: 1 })} aria-current={dashboard.selectedRange === range ? "page" : undefined} className={`rounded-full px-3 py-1.5 text-[10px] font-semibold transition focus:outline-none focus:ring-2 focus:ring-[#a67c35]/50 ${dashboard.selectedRange === range ? "bg-[#0b1d33] text-[#fffaf1]" : "text-muted hover:text-[#0b1d33]"}`}>{rangeLabels[range]}</Link>)}
+                    {ADMIN_RANGES.map((range) => <Link scroll={false} key={range} href={withFilters(filters, { range, page: 1 })} aria-current={dashboard.selectedRange === range ? "page" : undefined} className={`rounded-full px-3 py-1.5 text-[10px] font-semibold transition focus:outline-none focus:ring-2 focus:ring-[#a67c35]/50 ${dashboard.selectedRange === range ? "bg-[#0b1d33] text-[#fffaf1]" : "text-muted hover:text-[#0b1d33]"}`}>{rangeLabels[range]}</Link>)}
                   </nav>
-                  <Link href={withFilters(filters, { compare: !dashboard.compareGrowth, page: 1 })} role="switch" aria-checked={dashboard.compareGrowth} className="inline-flex min-h-8 items-center gap-2 rounded-full border border-line bg-[#fffdf8] px-3 text-[10px] font-semibold text-[#0b1d33] focus:outline-none focus:ring-2 focus:ring-[#a67c35]/50"><span aria-hidden="true" className={`relative h-4 w-7 rounded-full transition ${dashboard.compareGrowth ? "bg-[#17304d]" : "bg-[#d8cfc2]"}`}><span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition ${dashboard.compareGrowth ? "left-3.5" : "left-0.5"}`} /></span>Compare previous period</Link>
+                  <Link scroll={false} href={withFilters(filters, { compare: !dashboard.compareGrowth, page: 1 })} role="switch" aria-checked={dashboard.compareGrowth} className="inline-flex min-h-8 items-center gap-2 rounded-full border border-line bg-[#fffdf8] px-3 text-[10px] font-semibold text-[#0b1d33] focus:outline-none focus:ring-2 focus:ring-[#a67c35]/50"><span aria-hidden="true" className={`relative h-4 w-7 rounded-full transition ${dashboard.compareGrowth ? "bg-[#17304d]" : "bg-[#d8cfc2]"}`}><span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition ${dashboard.compareGrowth ? "left-3.5" : "left-0.5"}`} /></span>Compare previous period</Link>
                 </div>
               </div>
               {lowData && overview.firstSubscriberAt ? <p className="mt-3 rounded-md border-l-2 border-[#a67c35] bg-[#f8f2e9] px-3 py-2 text-[10px] leading-4 text-muted"><span className="font-semibold text-[#0b1d33]">Early-stage audience.</span> Tracking since {formatAdminDate(overview.firstSubscriberAt)}; markers remain visible while history develops.</p> : null}
@@ -263,12 +253,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               <div className="mt-4 grid gap-2 border-t border-line pt-3 sm:grid-cols-3"><StatusItem label="Database" value="Healthy" /><StatusItem label="Gmail" value={dashboard.delivery.gmailStatus === "operational" ? "Operational" : "Needs attention"} attention={dashboard.delivery.gmailStatus !== "operational"} /><StatusItem label="Queue" value={dashboard.delivery.queueStatus === "empty" ? "Empty" : dashboard.delivery.queueStatus === "pending" ? "Pending" : "Failed items"} attention={dashboard.delivery.queueStatus === "failed"} /></div>
             </section>
 
-            <section id="activity" tabIndex={-1} aria-labelledby="activity-heading" className={`${panel} scroll-mt-48 p-4 md:scroll-mt-28`}>
-              <Link href="/admin/activity" className="float-right text-xs">View All</Link><div id="activity-heading"><PanelHeading eyebrow="Recent activity" copy="Newest recorded events." /></div>
-              <ol className="mt-3 divide-y divide-line">
-                {dashboard.recentActivity.length ? dashboard.recentActivity.slice(0, 5).map((activity, index) => <li key={`${activity.type}-${activity.email}-${activity.occurredAt}-${index}`} className="grid grid-cols-[22px_1fr_auto] gap-2 py-3"><span aria-hidden="true" className={`mt-0.5 grid h-5 w-5 place-items-center rounded-full text-[9px] font-semibold text-white ${activity.type.includes("failed") || activity.type.includes("unsubscribed") ? "bg-[#9c6a52]" : "bg-[#4f8a58]"}`}>{activity.type === "welcome_sent" ? "✓" : activity.type === "subscriber_joined" ? "+" : "·"}</span><div className="min-w-0"><p className="text-[11px] font-semibold text-[#0b1d33]"><ActivityLabel type={activity.type} /></p><p className="mt-0.5 truncate text-[10px] text-muted" title={activity.email}>{activity.email}</p></div><time dateTime={asDate(activity.occurredAt)?.toISOString()} className="whitespace-nowrap text-[9px] text-muted">{formatAdminDate(activity.occurredAt)}</time></li>) : <li className="py-5 text-xs text-muted">Activity appears after the first subscriber event.</li>}
-              </ol>
-            </section>
+
           </div>
 
 <section id="subscribers" className={panel+" mt-4 p-4"}><div className="flex justify-between"><h2>Recent Subscribers</h2><Link href="/admin/subscribers">View All</Link></div><ul>{dashboard.subscribers.slice(0,5).map(person=><li key={person.id} className="flex flex-wrap justify-between gap-2 border-b border-line py-3 text-xs"><span className="break-all">{person.email}</span><span>{person.status} · {formatAdminDate(person.created_at)}</span></li>)}</ul>{!dashboard.subscribers.length?<p>No subscribers yet.</p>:null}</section>

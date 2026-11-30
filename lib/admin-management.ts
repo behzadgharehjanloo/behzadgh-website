@@ -14,7 +14,8 @@ export function activityFilters(input:Record<string,string|string[]|undefined>){
  const scalar=(v:string|string[]|undefined)=>Array.isArray(v)?v[0]:v;
  const type=scalar(input.type)??''; const params:unknown[]=[],clauses:string[]=[];
  if(activityTypes.includes(type)){params.push(type);clauses.push('event_type=$'+params.length);}
- for(const [key,operator] of [['from','>='],['to','<']] as const){const value=scalar(input[key]);if(value&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))){params.push(Date.parse(value)/1000+(key==='to'?86400:0));clauses.push('occurred_at '+operator+' $'+params.length);}}
+ const email=scalar(input.email)?.trim().slice(0,254);if(email){params.push('%'+email.replace(/[\\%_]/g,'\\$&')+'%');clauses.push("email ILIKE $"+params.length+" ESCAPE '\\'");}
+ for(const [key,operator] of [['from','>='],['to','<']] as const){const value=scalar(input[key]);if(value&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value){params.push(value);clauses.push("occurred_at "+operator+" EXTRACT(EPOCH FROM (( $"+params.length+"::date"+(key==='to'?" + 1":"")+")::timestamp AT TIME ZONE 'America/New_York'))");}}
  return {params,sql:clauses.length?'WHERE '+clauses.join(' AND '):''};
 }
 export async function loadActivity(input:Record<string,string|string[]|undefined>){
@@ -23,6 +24,7 @@ export async function loadActivity(input:Record<string,string|string[]|undefined
  const base=`WITH history AS (${legacy} UNION ALL SELECT e.event_type,s.email,e.occurred_at FROM subscriber_events e JOIN subscribers s ON s.id=e.subscriber_id)`;
  const total=Number((await query<{count:number}>(`${base} SELECT COUNT(*)::int AS count FROM history ${where.sql}`,where.params))[0]?.count??0);
  const raw=Number(input.page),pageCount=Math.max(1,Math.ceil(total/25)),page=Math.min(Number.isSafeInteger(raw)&&raw>0?raw:1,pageCount);
+ const summary=await query<{event_type:string;count:number}>(`${base} SELECT event_type,COUNT(*)::int AS count FROM history ${activityFilters({...input,type:undefined}).sql} GROUP BY event_type`,activityFilters({...input,type:undefined}).params);
  const rows=await query<{event_type:string;email:string;occurred_at:number}>(`${base} SELECT * FROM history ${where.sql} ORDER BY occurred_at DESC,event_type,email LIMIT $${where.params.length+1} OFFSET $${where.params.length+2}`,[...where.params,25,(page-1)*25]);
- return {rows,page,pageCount,total};
+ return {rows,page,pageCount,total,summary};
 }

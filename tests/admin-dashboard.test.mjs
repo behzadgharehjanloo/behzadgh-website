@@ -317,7 +317,7 @@ test("dashboard pagination is server-side and never loads the full subscriber ta
   assert.ok(subscriberQuery);
   assert.match(subscriberQuery.text, /LIMIT \$1 OFFSET \$2/);
   assert.deepEqual(subscriberQuery.params, [ADMIN_PAGE_SIZE, ADMIN_PAGE_SIZE]);
-  assert.equal(calls.length, 8);
+  assert.equal(calls.length, 7);
 });
 
 test("email, status, and source filters are normalized and parameterized", () => {
@@ -352,7 +352,7 @@ test("low-data percentage metrics use a dash with a neutral explanation", () => 
 test("private section navigation is accessible and contains no subscriber data", () => {
   const navigation = fs.readFileSync("components/AdminSectionNav.tsx", "utf8");
   const page = dashboardPage();
-  for (const id of ["overview", "growth", "velocity", "sources", "delivery", "activity", "subscribers", "milestones", "audience-snapshot"]) {
+  for (const id of ["overview", "growth", "velocity", "sources", "delivery", "subscribers", "milestones", "audience-snapshot"]) {
     assert.match(page, new RegExp(`id="${id}"`));
   }
   assert.match(navigation, /aria-label="Administration"/);
