@@ -1,0 +1,7 @@
+Country SVG assets: flag-icons v7.5.0, https://github.com/lipis/flag-icons/tree/v7.5.0/flags/4x3
+Copyright 2013 Panayiotis Lipiridis, MIT license (LICENSE.txt). Vendored assets only; no package dependency.
+Iran override: iran-lion-and-sun.svg, public-domain State flag of Iran (1964–1980), Lion and Sun.
+Source: https://commons.wikimedia.org/wiki/File:State_flag_of_Iran_(1964%E2%80%931980).svg
+Original SVG: https://upload.wikimedia.org/wikipedia/commons/f/fd/State_flag_of_Iran_%281964%E2%80%931980%29.svg
+Vector contributors credited on Commons: Sodacan, Pouya, Jooja, ConflictFan. Retrieved 2026-12-01.
+Iran always uses this local historical flag. The current official Iranian flag is deliberately not vendored.

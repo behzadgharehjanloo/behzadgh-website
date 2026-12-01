@@ -11,6 +11,7 @@ export function loadProject(file,mocks={},globals={}) {
   function load(filename) {
     filename=path.resolve(filename);
     if(cache.has(filename))return cache.get(filename).exports;
+    if(filename.endsWith('.json')){const exports=JSON.parse(fs.readFileSync(filename,'utf8'));cache.set(filename,{exports});return exports;}
     const compiled=ts.transpileModule(fs.readFileSync(filename,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true,allowJs:true}}).outputText;
     const module={exports:{}};cache.set(filename,module);
     vm.runInNewContext(compiled,{module,exports:module.exports,Buffer,URL,URLSearchParams,Request,Response,Headers,File,process:{env:{}},...globals,require(name){

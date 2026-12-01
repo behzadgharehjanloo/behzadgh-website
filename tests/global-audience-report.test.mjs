@@ -80,7 +80,7 @@ test('unauthorized and withheld do not render private controls',async()=>{
 test('empty UI has disabled selection',()=>{
  const View=load('components/admin/GlobalAudienceReport.tsx',{'@/lib/analytics-world-paths.json':{paths:[{name:'Canada',path:'M0 0'}]}}).GlobalAudienceReport;
  const html=render(React.createElement(View,{report:{status:'available',total:0,known:0,unknown:0,countries:[],months:[],regionsAvailable:true,monthsAvailable:true}}));
- assert.match(html,/select[^>]*disabled/);assert.doesNotMatch(html,/#b18b45|NaN|Infinity/);
+ assert.match(html,/role="combobox"[^>]*disabled/);assert.doesNotMatch(html,/#b18b45|NaN|Infinity/);
 });
 test('admin access and feature isolation',()=>{
  assert.match(fs.readFileSync('app/admin/(protected)/layout.tsx','utf8'),/await requireAdmin\(\)/);
