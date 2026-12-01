@@ -138,7 +138,7 @@ test('private photographs remain authenticated and separate from public delivery
  assert.match(backend,/WITH locked AS/);
  assert.match(backend,/INSERT INTO studio_note_revisions/);
  assert.match(editor,/PrivatePhotographFraming/);
- assert.match(editor,/Choose photograph/);
+ assert.match(editor,/Upload \/ Replace Image/);
 });
 
 test('original Local photo picker is enabled before first save without requiring alt text',()=>{
@@ -190,7 +190,7 @@ test('finalized Local photo selection validates and decodes images up to 10 MB w
 test('the approved Local photo editor is visible immediately with usable zoom buttons',()=>{
  const framing=fs.readFileSync('components/admin/notes/PrivatePhotographFraming.tsx','utf8');
  const editor=fs.readFileSync('components/admin/NotesStudioEditor.tsx','utf8');
- assert.match(framing,/<details id="studio-image-editor" className=/);
+ assert.match(framing,/<details open id="studio-image-editor" className=/);
  assert.match(framing,/aria-label="Photograph zoom controls"/);
  assert.match(framing,/aria-label="Zoom in"/);
  assert.match(framing,/aria-label="Zoom out"/);
@@ -254,11 +254,11 @@ test('compact editorial workspace keeps exact source text, previews and safe upl
  assert.match(editor,/photoProblem&&/);
  assert.match(editor,/action:'finalize'/);
  assert.match(editor,/Saved draft|Unsaved changes/);
- assert.match(editor,/Photograph description/);
- assert.match(editor,/Page URL slug/);
- assert.match(editor,/Archive excerpt/);
+ assert.match(editor,/Alt Text \(for accessibility\)/);
+ assert.match(editor,/Slug \(URL\)/);
+ assert.match(editor,/Excerpt/);
  assert.match(editor,/Advanced \/ SEO/);
  assert.match(photo,/studio-image-editor/);
- assert.match(photo,/Edit image/);
- assert.doesNotMatch(photo,/<details open/);
+ assert.match(photo,/Crop &amp; Framing/);
+ assert.match(photo,/<details open/);
 });

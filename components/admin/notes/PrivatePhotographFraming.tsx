@@ -15,8 +15,8 @@ export function PrivatePhotographFraming({image,value,onChange,disabled=false}:{
  const change=(patch:Partial<Frame>)=>onChange({...framing,[context]:{...frame,...patch}});
  const clamp=(n:number)=>Math.max(0,Math.min(1,n));
  const baseInput='mt-2 w-full rounded border border-[#d5c7ae] bg-white p-2 text-sm';
- return <details id="studio-image-editor" className="group mt-3 rounded-xl border border-[#e0d3c0] bg-[#fffdf9] p-3">
-   <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 font-serif text-lg text-[#203347] [&::-webkit-details-marker]:hidden"><StudioIcon name="sliders"/><span>Edit image</span><StudioIcon name="chevron" className="ml-auto transition-transform group-open:rotate-180"/></summary>
+ return <details open id="studio-image-editor" className="group mt-3 rounded-xl border border-[#e0d3c0] bg-[#fffdf9] p-3">
+   <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 font-serif text-lg text-[#203347] [&::-webkit-details-marker]:hidden"><StudioIcon name="sliders"/><span>Crop &amp; Framing</span><StudioIcon name="chevron" className="ml-auto transition-transform group-open:rotate-180"/></summary>
    <p className="sr-only" id="framing-help">Drag the image to reposition, or use arrow keys. Plus and minus change zoom.</p>
    <fieldset disabled={disabled} className="mt-3 space-y-3"><legend className="sr-only">Photograph framing</legend>
     <label className="block text-xs font-semibold">Presentation
@@ -31,12 +31,13 @@ export function PrivatePhotographFraming({image,value,onChange,disabled=false}:{
       style={{aspectRatio:crop?String(crop.width/crop.height):'4 / 3',width:crop?`min(100%, ${430*crop.width/crop.height}px)`:'100%',maxWidth:430,touchAction:'none',minHeight:crop?undefined:190,cursor:disabled?'default':'grab'}}
       onPointerDown={e=>{if(disabled||!crop)return;e.currentTarget.setPointerCapture(e.pointerId);const b=e.currentTarget.getBoundingClientRect();drag.current={x:e.clientX,y:e.clientY,positionX:frame.x,positionY:frame.y,pixelWidth:b.width,pixelHeight:b.height};}}
       onPointerMove={e=>{const start=drag.current;if(!start||!crop||disabled)return;const dx=(size.width-crop.width)/crop.width*start.pixelWidth,dy=(size.height-crop.height)/crop.height*start.pixelHeight;change({x:dx?clamp(start.positionX-(e.clientX-start.x)/dx):0.5,y:dy?clamp(start.positionY-(e.clientY-start.y)/dy):0.5});}}
-      onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}
+      onLostPointerCapture={()=>{drag.current=null;}} onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}
       onKeyDown={e=>{if(disabled)return;const step=e.shiftKey?0.1:0.02;if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','=','-','_'].includes(e.key)){e.preventDefault();if(e.key==='ArrowLeft')change({x:clamp(frame.x+step)});if(e.key==='ArrowRight')change({x:clamp(frame.x-step)});if(e.key==='ArrowUp')change({y:clamp(frame.y+step)});if(e.key==='ArrowDown')change({y:clamp(frame.y-step)});if(['+','='].includes(e.key))change({zoom:Math.min(3,frame.zoom+.1)});if(['-','_'].includes(e.key))change({zoom:Math.max(1,frame.zoom-.1)});}}}>
       <img src={image} draggable={false} alt="Current photograph framing" onLoad={event=>{const img=event.currentTarget;setSize({width:img.naturalWidth,height:img.naturalHeight});}}
        className="pointer-events-none select-none"
        style={crop?{position:'absolute',maxWidth:'none',width:`${size.width/crop.width*100}%`,height:`${size.height/crop.height*100}%`,left:`${-crop.left/crop.width*100}%`,top:`${-crop.top/crop.height*100}%`}:{width:'100%',height:'100%',objectFit:'contain'}}/>
     </div>
+    <label className="block text-sm font-semibold">Zoom<input aria-label="Photograph zoom" className="mt-2 w-full" type="range" min="1" max="3" step="0.01" value={frame.zoom} onChange={e=>change({zoom:Number(e.target.value)})}/></label>
     <div className="mt-2 flex flex-wrap items-center justify-center gap-2" role="group" aria-label="Photograph zoom controls">
      <button type="button" aria-label="Zoom out" title="Zoom out" disabled={disabled||frame.zoom<=1}
       onClick={()=>change({zoom:Math.max(1,Math.round((frame.zoom-0.1)*100)/100)})}
@@ -50,7 +51,7 @@ export function PrivatePhotographFraming({image,value,onChange,disabled=false}:{
     </div>
     <label className="block text-xs font-semibold">Aspect ratio
      <select className={baseInput} value={frame.ratio} onChange={e=>change({ratio:e.target.value as Frame['ratio']})}>
-      <option value="original">Original proportions</option><option value="portrait">Portrait · 3:4</option><option value="landscape">Landscape · 3:2</option><option value="square">Square · 1:1</option>
+      <option value="original">Original</option><option value="wide">16:9</option><option value="standard">4:3</option><option value="portrait">Portrait · 3:4</option><option value="landscape">Landscape · 3:2</option><option value="square">Square · 1:1</option>
      </select>
     </label>
     {([['x','Horizontal position',0,1,.01],['y','Vertical position',0,1,.01]] as const).map(([key,label,min,max,step])=><label className="block text-xs font-semibold" key={key}>{label} · {Math.round(frame[key]*100)+'%'}

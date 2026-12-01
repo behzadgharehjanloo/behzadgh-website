@@ -2,7 +2,7 @@
 import {useEffect,useId,useState} from 'react';
 import {cropRectangle,frameFor,originalFraming,type Framing} from '@/lib/notes-framing';
 import {renderStudioEmail} from '@/lib/notes-email';
-type Draft={title:string;body:string;imageAlt:string;framing:Framing|null};
+type Draft={title:string;body:string;imageAlt:string;imageCaption?:string;framing:Framing|null};
 export function StudioEmailPreview({draft,image}:{draft:Draft;image?:string}){
  const [personalized,setPersonalized]=useState(false);
  const [mobile,setMobile]=useState(false);
@@ -26,7 +26,7 @@ export function StudioEmailPreview({draft,image}:{draft:Draft;image?:string}){
   picture.src=image;
   return()=>{disposed=true;picture.src='';};
  },[image,cropKey]);
- const email=renderStudioEmail({title:draft.title,rawText:draft.body,imageAlt:draft.imageAlt},framedImage,{preferredName:personalized?'Alex':undefined});
+ const email=renderStudioEmail({title:draft.title,rawText:draft.body,imageAlt:draft.imageAlt,imageCaption:draft.imageCaption},framedImage,{preferredName:personalized?'Alex':undefined});
  return <div className="studio-original-email-preview">
   <p className="text-xs leading-6 text-[#606364]">Subject: {email.subject||'No title entered'}. This serialized Note is separate from the introductory welcome letter.</p>
   <div className="mt-4 flex flex-wrap gap-5 md:gap-10">
