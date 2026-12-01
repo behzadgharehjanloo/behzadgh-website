@@ -1,0 +1,18 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {loadProject} from './helpers/load-project.mjs';
+const {zoomCamera,gestureCamera,boundCamera,initialMapCamera}=loadProject('lib/audience-map-camera.ts');
+test('wheel zoom fixes the geographic point beneath an arbitrary pointer',()=>{const start={scale:2,x:-300,y:-100},point={x:400,y:170},next=zoomCamera(start,3,point);assert.equal((point.x-start.x)/start.scale,(point.x-next.x)/next.scale);assert.equal((point.y-start.y)/start.scale,(point.y-next.y)/next.scale);});
+test('pan is bounded and reset is the original centered camera',()=>{const camera=boundCamera({scale:3,x:99999,y:-99999});assert.equal(camera.x,0);assert.equal(camera.y,-870);assert.equal(boundCamera({scale:1,x:-900,y:900}).x,0);assert.equal(initialMapCamera.scale,1);assert.equal(initialMapCamera.x,0);assert.equal(initialMapCamera.y,0);});
+test('two-pointer pinch combines midpoint translation with anchored zoom',()=>{const camera=gestureCamera({scale:2,x:-300,y:-100},{x:400,y:170},{x:420,y:180},1.5);assert.equal(camera.scale,3);assert.equal((420-camera.x)/3,350);assert.equal((180-camera.y)/3,135);assert.equal(zoomCamera(camera,100,{x:500,y:200}).scale,8);});
+test('country labels never expose codes; internal asset matching remains intact',()=>{const helpers=loadProject('lib/audience-presentation.ts');assert.equal(helpers.countryName('US'),'United States');assert.equal(helpers.countryName('IR'),'Iran');assert.notEqual(helpers.countryName('ZZ'),'ZZ');assert.equal(helpers.mapCountryCode('United States of America'),'US');const source=fs.readFileSync('components/admin/GlobalAudienceReport.tsx','utf8');assert.doesNotMatch(source,/AudienceFlag|countryFlag/);});
+
+test('two-touch pointer handlers zoom and pan without selecting a country',()=>{const refs=[],changes=[],selected=[];let stateIndex=0;const hooks={useState:value=>{const index=stateIndex++;return [value,next=>changes.push({index,next})];},useRef:value=>{const ref={current:value};refs.push(ref);return ref;},useEffect:()=>{}};
+ const View=loadProject('components/admin/AudienceWorldMap.tsx',{'react':hooks,'@/lib/analytics-world-paths.json':{paths:[]}}).AudienceWorldMap;
+ const tree=View({countries:[{code:'US',count:5}],known:5,selected:'US',onSelect:code=>selected.push(code)});
+ function find(node){if(!node||typeof node!=='object')return null;if(node.props?.onPointerDown)return node;for(const child of [node.props?.children].flat(Infinity)){const match=find(child);if(match)return match;}return null;}
+ const canvas=find(tree);assert.ok(canvas);
+ const captures=new Set();const svg={createSVGPoint:()=>({x:0,y:0,matrixTransform(){return {x:this.x,y:this.y};}}),getScreenCTM:()=>({inverse:()=>({})}),setPointerCapture:id=>captures.add(id),hasPointerCapture:id=>captures.has(id),releasePointerCapture:id=>captures.delete(id)};refs[1].current=svg;
+ const event=(id,x,y)=>({button:0,pointerType:'touch',pointerId:id,clientX:x,clientY:y,currentTarget:svg,target:{closest:()=>({getAttribute:()=> 'US'})},preventDefault(){}});
+ canvas.props.onPointerDown(event(1,400,170));canvas.props.onPointerDown(event(2,600,170));canvas.props.onPointerMove(event(2,800,170));
+ assert.equal(refs[0].current.scale,2);assert.equal(refs[0].current.x,-400);assert.equal(refs[0].current.y,-170);
+ canvas.props.onPointerUp(event(2,800,170));canvas.props.onPointerMove(event(1,450,190));assert.equal(refs[0].current.x,-350);assert.equal(refs[0].current.y,-150);canvas.props.onPointerUp(event(1,450,190));assert.equal(selected.length,0);assert.equal(captures.size,0);assert.ok(changes.some(c=>c.index===1&&c.next===true));
+});
