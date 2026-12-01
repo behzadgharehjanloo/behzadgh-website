@@ -50,3 +50,7 @@ test('new editorial migration is additive and isolated from records and email wo
 test('restore and publish API require explicit confirmation after authentication',()=>{
  const route=fs.readFileSync('app/api/admin/notes-studio/route.ts','utf8');assert.ok(route.indexOf('isAdminAuthenticatedReadOnly()')<route.indexOf("body.action==='restore'"));for(const action of ['restore','publishNow'])assert.match(route,new RegExp("body.action==='"+action+"'\\)\\{\\s*if\\(body.confirm!==true\\)"));
 });
+
+test('new Note supplies every SQL parameter including photograph framing and preserves exact manuscript',async()=>{
+ let captured;const api=backend(async(sql,params)=>{captured={sql,params};return [note];});await api.saveStudioDraft(draft,null,null);assert.equal(captured.params.length,10);assert.equal(captured.params[3],draft.body);assert.equal(captured.params[9],null);assert.match(captured.sql,/\$10::jsonb/);assert.match(captured.sql,/INSERT INTO studio_note_revisions/);
+});

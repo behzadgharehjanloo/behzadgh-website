@@ -95,7 +95,7 @@ export async function saveStudioDraft(input:unknown,id?:unknown,revision?:unknow
    SELECT id,revision,slug,title,body,narrator,image_alt,excerpt,image_caption,seo_description,updated_at,photo_id,photo_framing FROM created
    RETURNING note_id,revision
   ) SELECT created.* FROM created JOIN recorded ON recorded.note_id=created.id AND recorded.revision=created.revision
-  `,[randomUUID(),draft.slug,draft.title,draft.body,draft.imageAlt,draft.narrator,draft.excerpt,draft.imageCaption,draft.seoDescription]);
+  `,[randomUUID(),draft.slug,draft.title,draft.body,draft.imageAlt,draft.narrator,draft.excerpt,draft.imageCaption,draft.seoDescription,draft.framing?JSON.stringify(draft.framing):null]);
  return rows[0];
 }
 export async function scheduleStudioNote(id:unknown,iso:unknown,revision:unknown){
