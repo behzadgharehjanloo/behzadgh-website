@@ -2,6 +2,7 @@ import {isAdminAuthenticatedReadOnly} from '@/lib/auth';
 import {isSameOriginPost} from '@/lib/request-security';
 import {boundedJson} from '@/lib/request-body';
 import {studioEnabled,saveStudioDraft,scheduleStudioNote,cancelScheduledNote,setStudioPaused,getStudioNote,listStudioRevisions,previewStudioNote,setEditorialStage,restoreStudioRevision,publishStudioNoteNow} from '@/lib/notes-studio';
+import {removeStudioPhotograph} from '@/lib/notes-photo-store';
 import {prepareStudioTest,confirmStudioTest} from '@/lib/notes-studio-test';
 import {publishDueNotes,dispatchStudioEmails} from '@/lib/notes-studio-worker';
 export const runtime='nodejs';
@@ -17,6 +18,10 @@ export async function POST(request:Request){
  try{const value=await boundedJson(request,35000);if(!value||typeof value!=='object'||Array.isArray(value))throw Error();body=value as Record<string,unknown>;}
  catch{return json({error:'Invalid or oversized request.'},400);}
  try{
+  if(body.action==='removePhoto'){
+   if(body.confirm!==true)throw Error('Confirm photograph removal.');
+   return json({note:await removeStudioPhotograph(body.id,body.revision)});
+  }
   if(body.action==='save')return json({note:await saveStudioDraft(body.draft,body.id,body.revision)});
   if(body.action==='read'){const note=await getStudioNote(String(body.id));if(!note)throw Error('Note not found.');return json({note});}
   if(body.action==='history')return json({revisions:await listStudioRevisions(body.id)});

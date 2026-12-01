@@ -1,4 +1,4 @@
-export type NoteEmailInput = { title: string; rawText: string; imageAlt: string };
+export type NoteEmailInput = { title: string; rawText: string; imageAlt: string; imageCaption?: string };
 
 import { escapeEmailHtml as escapeHtml, preferredNameSnapshot } from "@/lib/preferred-name.mjs";
 // Pure approved serialized Note renderer. No subscriber queries, queue, or sender.
@@ -16,7 +16,7 @@ export function renderStudioEmail(draft: NoteEmailInput, imageDataUrl?: string, 
   const content = safeImage ? `<div dir="rtl" style="text-align:left;font-size:0;line-height:0">
 <!--[if mso]><table role="presentation" width="696" dir="rtl" cellpadding="0" cellspacing="0" border="0"><tr><td width="313" valign="top"><![endif]-->
 <div class="letter-photo-column" dir="ltr" style="display:inline-block;vertical-align:top;width:100%;max-width:313px;text-align:left">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse"><tr><td class="letter-photo-cell" style="padding:0 0 24px"><img src="${safeImage}" width="313" alt="${escapeHtml(draft.imageAlt)}" style="display:block;width:100%;max-width:100%;height:auto;border:0"></td></tr></table></div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse"><tr><td class="letter-photo-cell" style="padding:0 0 24px"><img src="${safeImage}" width="313" alt="${escapeHtml(draft.imageAlt)}" style="display:block;width:100%;max-width:100%;height:auto;border:0">${draft.imageCaption?`<p style="margin:8px 0 0;font-family:Georgia,serif;font-size:13px;line-height:20px;color:#67645d">${escapeHtml(draft.imageCaption)}</p>`:''}</td></tr></table></div>
 <!--[if mso]></td><td width="383" valign="top"><![endif]-->
 <div class="letter-text-column" dir="ltr" style="display:inline-block;vertical-align:top;width:100%;max-width:383px;text-align:left">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;border-collapse:collapse"><tr><td class="letter-text-cell" style="padding:0 24px 0 0">${paragraphs}</td></tr></table></div>
