@@ -7,7 +7,7 @@ import {validateFraming,type Framing} from './notes-framing';
 export type StudioNote = {
  id:string;slug:string;title:string;body:string;image_alt:string;
  narrator:'Behzad'|'Steven';excerpt:string;image_caption:string;seo_description:string;
- state:'draft'|'scheduled'|'published'|'cancelled';paused:boolean;
+ state:'draft'|'scheduled'|'published'|'cancelled';paused:boolean;editorial_stage:'draft'|'review'|'ready';
  scheduled_at:string|null;published_at:string|null;revision:number;
  created_at:string;updated_at:string;photo_id:string|null;photo_framing:Framing|null;
 };
@@ -35,7 +35,7 @@ export function validateDraft(value:unknown){
 }
 export async function listStudioNotes(){
  requireStudio();
- return query<StudioNote>(`SELECT * FROM studio_notes ORDER BY created_at DESC LIMIT 60`);
+ return query<StudioNote>(`SELECT * FROM studio_notes ORDER BY updated_at DESC`);
 }
 export async function getStudioNote(id:string){
  requireStudio();
@@ -55,7 +55,7 @@ export async function listStudioRevisions(noteId:unknown){
  if(!note)throw Error('Note not found.');
  return query<StudioRevision>(
   `SELECT note_id,revision,slug,title,body,narrator,image_alt,excerpt,image_caption,seo_description,saved_at,photo_id,photo_framing
-   FROM studio_note_revisions WHERE note_id=$1 ORDER BY revision DESC LIMIT 100`,[noteId]);
+   FROM studio_note_revisions WHERE note_id=$1 ORDER BY revision DESC`,[noteId]);
 }
 export async function getStudioRevision(noteId:unknown,revision:unknown){
  requireStudio();
@@ -63,15 +63,20 @@ export async function getStudioRevision(noteId:unknown,revision:unknown){
  const note=await getStudioNote(noteId);
  if(!note)throw Error('Note not found.');
  return (await query<StudioRevision>(
-  `SELECT note_id,revision,slug,title,body,narrator,image_alt,excerpt,image_caption,seo_description,saved_at
+  `SELECT note_id,revision,slug,title,body,narrator,image_alt,excerpt,image_caption,seo_description,saved_at,photo_id,photo_framing
    FROM studio_note_revisions WHERE note_id=$1 AND revision=$2`,[noteId,revision]))[0]??null;
 }
 export async function saveStudioDraft(input:unknown,id?:unknown,revision?:unknown){
  requireStudio();const draft=validateDraft(input);
+ if(id!=null&&(typeof id!=='string'||!/^[a-f0-9-]{36}$/i.test(id)))throw Error('Invalid Note.');
  if(typeof id==='string'&&/^[a-f0-9-]{36}$/i.test(id)){
   if(!Number.isInteger(revision))throw new Error('Revision is required.');
+  const current=await getStudioNote(id);
+  if(!current||current.state!=='draft'||current.revision!==revision)throw new Error('The draft changed or is no longer editable. Reload.');
+  const same=current.slug===draft.slug&&current.title===draft.title&&current.body===draft.body&&current.image_alt===draft.imageAlt&&current.narrator===draft.narrator&&current.excerpt===draft.excerpt&&current.image_caption===draft.imageCaption&&current.seo_description===draft.seoDescription&&JSON.stringify(current.photo_framing?validateFraming(current.photo_framing):null)===JSON.stringify(draft.framing);
+  if(same)return current;
   const rows=await query<StudioNote>(`WITH changed AS (
-   UPDATE studio_notes SET slug=$2,title=$3,body=$4,image_alt=$5,narrator=$7,excerpt=$8,image_caption=$9,seo_description=$10,photo_framing=$11::jsonb,revision=revision+1,updated_at=NOW()
+   UPDATE studio_notes SET editorial_stage='draft',slug=$2,title=$3,body=$4,image_alt=$5,narrator=$7,excerpt=$8,image_caption=$9,seo_description=$10,photo_framing=$11::jsonb,revision=revision+1,updated_at=NOW()
    WHERE id=$1 AND state='draft' AND revision=$6 RETURNING *
   ), recorded AS (
    INSERT INTO studio_note_revisions(note_id,revision,slug,title,body,narrator,image_alt,excerpt,image_caption,seo_description,saved_at,photo_id,photo_framing)
@@ -94,13 +99,50 @@ export async function saveStudioDraft(input:unknown,id?:unknown,revision?:unknow
  return rows[0];
 }
 export async function scheduleStudioNote(id:unknown,iso:unknown,revision:unknown){
- requireStudio();
+ requireStudio();requirePublicDelivery();
  if(typeof id!=='string'||typeof iso!=='string'||!Number.isInteger(revision))throw new Error('Invalid schedule.');
  const when=new Date(iso);
  if(Number.isNaN(when.getTime())||when.getTime()<Date.now()+60000||when.getTime()>Date.now()+365*86400000)throw new Error('Choose a time between one minute and one year from now.');
  const rows=await query<StudioNote>(`UPDATE studio_notes SET state='scheduled',scheduled_at=$2,revision=revision+1,updated_at=NOW()
  WHERE id=$1 AND state='draft' AND revision=$3 RETURNING *`,[id,when.toISOString(),revision]);
  if(!rows.length)throw new Error('Draft changed or is not available for scheduling.');
+ return rows[0];
+}
+export async function setEditorialStage(id:unknown,revision:unknown,stage:unknown){
+ requireStudio();
+ if(typeof id!=='string'||!Number.isInteger(revision)||!['draft','review','ready'].includes(String(stage)))throw Error('Invalid editorial transition.');
+ const rows=await query<StudioNote>(`UPDATE studio_notes SET editorial_stage=$3,revision=revision+1,updated_at=NOW()
+ WHERE id=$1 AND revision=$2 AND state='draft' RETURNING *`,[id,revision,stage]);
+ if(!rows.length)throw Error('The draft changed or is no longer editable. Reload.');
+ return rows[0];
+}
+export async function restoreStudioRevision(id:unknown,revision:unknown,sourceRevision:unknown){
+ requireStudio();
+ if(typeof id!=='string'||!Number.isSafeInteger(revision)||!Number.isSafeInteger(sourceRevision))throw Error('Invalid revision.');
+ const rows=await query<StudioNote>(`WITH changed AS (
+ UPDATE studio_notes n SET slug=r.slug,title=r.title,body=r.body,narrator=r.narrator,image_alt=r.image_alt,
+ excerpt=r.excerpt,image_caption=r.image_caption,seo_description=r.seo_description,photo_id=r.photo_id,photo_framing=r.photo_framing,
+ editorial_stage='draft',revision=n.revision+1,updated_at=NOW()
+ FROM studio_note_revisions r WHERE n.id=$1 AND n.state='draft' AND n.revision=$2 AND r.note_id=n.id AND r.revision=$3 RETURNING n.*
+ ), recorded AS (
+ INSERT INTO studio_note_revisions(note_id,revision,slug,title,body,narrator,image_alt,excerpt,image_caption,seo_description,saved_at,photo_id,photo_framing)
+ SELECT id,revision,slug,title,body,narrator,image_alt,excerpt,image_caption,seo_description,updated_at,photo_id,photo_framing FROM changed RETURNING note_id,revision
+ ) SELECT changed.* FROM changed JOIN recorded ON recorded.note_id=changed.id AND recorded.revision=changed.revision`,[id,revision,sourceRevision]);
+ if(!rows.length)throw Error('The draft changed, the revision is unavailable, or the Note is no longer editable. Reload.');
+ return rows[0];
+}
+// Queue only this explicitly confirmed Note. Sending remains the existing worker's job.
+export async function publishStudioNoteNow(id:unknown,revision:unknown){
+ requireStudio();requirePublicDelivery();
+ if(typeof id!=='string'||!Number.isInteger(revision))throw Error('Invalid publication request.');
+ const rows=await query<StudioNote>(`WITH published AS (
+ UPDATE studio_notes SET state='published',published_at=NOW(),revision=revision+1,updated_at=NOW()
+ WHERE id=$1 AND revision=$2 AND state='draft' AND editorial_stage='ready' RETURNING *
+ ), queued AS (
+ INSERT INTO studio_deliveries(note_id,subscriber_id) SELECT p.id,s.id FROM published p CROSS JOIN subscribers s
+ WHERE s.status='active' AND s.unsubscribe_nonce IS NOT NULL ON CONFLICT(note_id,subscriber_id) DO NOTHING RETURNING note_id
+ ) SELECT p.* FROM published p`,[id,revision]);
+ if(!rows.length)throw Error('The draft changed or is not Ready to Publish.');
  return rows[0];
 }
 export async function cancelScheduledNote(id:unknown){

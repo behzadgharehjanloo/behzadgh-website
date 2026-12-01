@@ -1,7 +1,7 @@
 import {isAdminAuthenticatedReadOnly} from '@/lib/auth';
 import {isSameOriginPost} from '@/lib/request-security';
 import {boundedJson} from '@/lib/request-body';
-import {studioEnabled,saveStudioDraft,scheduleStudioNote,cancelScheduledNote,setStudioPaused,getStudioNote,listStudioRevisions,previewStudioNote} from '@/lib/notes-studio';
+import {studioEnabled,saveStudioDraft,scheduleStudioNote,cancelScheduledNote,setStudioPaused,getStudioNote,listStudioRevisions,previewStudioNote,setEditorialStage,restoreStudioRevision,publishStudioNoteNow} from '@/lib/notes-studio';
 import {prepareStudioTest,confirmStudioTest} from '@/lib/notes-studio-test';
 import {publishDueNotes,dispatchStudioEmails} from '@/lib/notes-studio-worker';
 export const runtime='nodejs';
@@ -18,7 +18,17 @@ export async function POST(request:Request){
  catch{return json({error:'Invalid or oversized request.'},400);}
  try{
   if(body.action==='save')return json({note:await saveStudioDraft(body.draft,body.id,body.revision)});
+  if(body.action==='read'){const note=await getStudioNote(String(body.id));if(!note)throw Error('Note not found.');return json({note});}
   if(body.action==='history')return json({revisions:await listStudioRevisions(body.id)});
+  if(body.action==='editorial')return json({note:await setEditorialStage(body.id,body.revision,body.stage)});
+  if(body.action==='restore'){
+   if(body.confirm!==true)throw Error('Confirm restoration as a new revision.');
+   return json({note:await restoreStudioRevision(body.id,body.revision,body.sourceRevision)});
+  }
+  if(body.action==='publishNow'){
+   if(body.confirm!==true)throw Error('Confirm publication and subscriber delivery.');
+   return json({note:await publishStudioNoteNow(body.id,body.revision)});
+  }
   if(body.action==='preview'){
    const note=body.id?await getStudioNote(String(body.id)):null;
    if(!note)throw Error('Save a draft before previewing.');
@@ -43,6 +53,7 @@ export async function POST(request:Request){
   }
   return json({error:'Unknown action.'},400);
  }catch(error){
-  return json({error:error instanceof Error?error.message:'Operation unavailable.'},400);
+  const message=error instanceof Error?error.message:'Operation unavailable.';
+  return json({error:message},/changed|no longer editable/.test(message)?409:400);
  }
 }

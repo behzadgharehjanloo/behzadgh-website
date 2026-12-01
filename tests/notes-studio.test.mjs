@@ -96,7 +96,7 @@ test('private draft save displays original Local New York date with no invented 
 
 test('saved date appears immediately beside the private Save button',()=>{
  const editor=fs.readFileSync('components/admin/NotesStudioEditor.tsx','utf8');
- const save=editor.lastIndexOf("Save private draft");
+ const save=editor.indexOf("Save Draft");
  const date=editor.indexOf("savedTime(selected?.updated_at)",save);
  assert.ok(save>=0&&date>save&&date-save<2600);
  assert.match(editor,/items-center gap-x-5 gap-y-3 border-t/);
@@ -119,7 +119,7 @@ test('history is append-only and saved atomically with each private Note revisio
  assert.match(route,/body.action==='history'/);
  assert.match(editor,/Revision history/);
  assert.match(editor,/Read-only historical revision/);
- assert.match(editor,/View saved revisions/);
+ assert.match(editor,/View All Revisions/);
  assert.doesNotMatch(migration,/\b(DROP TABLE|DELETE FROM|UPDATE subscribers|ALTER TABLE subscribers)\b/i);
 });
 
@@ -149,7 +149,7 @@ test('original Local photo picker is enabled before first save without requiring
  assert.match(editor,/disabled=\{!editable\|\|busy\}/);
  assert.doesNotMatch(editor,/!draft.imageAlt.trim\(\)/);
  assert.match(editor,/setPendingPhoto\(file\)/);
- assert.match(editor,/const result=await action\(\{action:'save',id:selection,revision,draft\}\)/);
+ assert.match(editor,/const result=await action\(\{action:'save',id:selection,revision,draft:snapshot\}\)/);
  assert.match(editor,/form.set\('photograph',prepared.file\)/);
  assert.match(editor,/incorporate\(upload.note\)/);
  assert.match(editor,/pendingPhoto\.name/);
