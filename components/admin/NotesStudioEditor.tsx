@@ -3,13 +3,15 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {StudioReadingPreview} from './notes/StudioReadingPreview';
 import {StudioEmailPreview} from './notes/StudioEmailPreview';
+import {editorialLabels,newYorkInput,newYorkSchedule,validAutosave,type EditorialStage} from '@/lib/notes-studio-editorial';
 import {savedTime} from '@/lib/notes-studio-save-time';
 import {PrivatePhotographFraming} from './notes/PrivatePhotographFraming';
+import {StudioPublicationCalendar} from './notes/StudioPublicationCalendar';
 import {StudioIcon} from './notes/StudioIcon';
 import type {Framing} from '@/lib/notes-framing';
 import {readLocalPhotographPreview,localEmailPhotographPreview,prepareLocalPhotoUpload} from '@/lib/notes-photo-local-preview';
 
-type Note={id:string;slug:string;title:string;body:string;image_alt:string;state:'draft'|'scheduled'|'published'|'cancelled';paused:boolean;revision:number;scheduled_at:string|null;published_at:string|null;narrator:'Behzad'|'Steven';excerpt:string;image_caption:string;seo_description:string;created_at?:string;updated_at?:string;photo_id:string|null;photo_framing:Framing|null};
+type Note={id:string;slug:string;title:string;body:string;image_alt:string;state:'draft'|'scheduled'|'published'|'cancelled';paused:boolean;editorial_stage?:EditorialStage;revision:number;scheduled_at:string|null;published_at:string|null;narrator:'Behzad'|'Steven';excerpt:string;image_caption:string;seo_description:string;created_at?:string;updated_at?:string;photo_id:string|null;photo_framing:Framing|null};
 type Draft={slug:string;title:string;body:string;imageAlt:string;narrator:'Behzad'|'Steven';excerpt:string;imageCaption:string;seoDescription:string;framing:Framing|null};
 type HistoricalNote={note_id:string;revision:number;title:string;body:string;narrator:'Behzad'|'Steven';saved_at:string;slug:string;image_alt:string;excerpt:string;image_caption:string;seo_description:string;photo_id:string|null;photo_framing:Framing|null};
 type View='notes'|'calendar'|'delivery';
@@ -24,7 +26,7 @@ const dateKey=(value:string)=>new Date(value).toLocaleDateString('en-CA',{year:'
 const titleFor=(note:Note)=>note.title||'Untitled Note';
 function slugFromTitle(title:string){return title.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,75).replace(/-$/,'');}
 function countWords(body:string){return body.trim()?body.trim().split(/\s+/).length:0;}
-function statusLabel(note:Note){return note.paused?'Paused':note.state[0].toUpperCase()+note.state.slice(1);}
+function statusLabel(note:Note){return note.paused?'Paused':note.state==='draft'?editorialLabels[note.editorial_stage??'draft']:note.state[0].toUpperCase()+note.state.slice(1);}
 function Pill({note}:{note:Note}){return <span className={'inline-flex rounded-full border px-2.5 py-1 text-[11px] font-medium '+(note.state==='published'?'border-[#bbcfbd] bg-[#eef4ee] text-[#3d654b]':note.state==='scheduled'?'border-[#dec69a] bg-[#fbf3e2] text-[#805f28]':'border-[#dfd7cb] bg-[#f5f0e8] text-[#675f53]')}>{statusLabel(note)}</span>;}
 async function action(payload:Record<string,unknown>){
  const response=await fetch('/api/admin/notes-studio',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
@@ -43,11 +45,23 @@ export function NotesStudioEditor({initialNotes,deliveryEnabled,cloudPhotosEnabl
  const [state,setState]=useState<Note['state']>('draft');
  const [paused,setPaused]=useState(false);
  const [search,setSearch]=useState('');
+ const [filter,setFilter]=useState('all');
+ const [focus,setFocus]=useState(false);
+ const [saveState,setSaveState]=useState<'idle'|'saving'|'failed'>('idle');
+ const [saveBlocked,setSaveBlocked]=useState(false);
+ const [allHistory,setAllHistory]=useState(false);
+ const [confirmation,setConfirmation]=useState<{title:string;execute:()=>Promise<void>}|null>(null);
+ const confirmDialog=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{if(confirmation)confirmDialog.current?.showModal();else confirmDialog.current?.close();},[confirmation]);
+ const saveLock=useRef(false);
+ const latestDraft=useRef(draft);latestDraft.current=draft;
  const [previewMode,setPreviewMode]=useState<Preview>('website');
  const [editorTab,setEditorTab]=useState<'edit'|'website'|'email'>('edit');
  const [device,setDevice]=useState<'desktop'|'mobile'>('desktop');
- const [previewHtml,setPreviewHtml]=useState('');
+
  const [previewOpen,setPreviewOpen]=useState(false);
+ const previewDialog=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{if(previewOpen)previewDialog.current?.showModal();else previewDialog.current?.close();},[previewOpen]);
  const [scheduleDate,setScheduleDate]=useState('');
  const [testEmail,setTestEmail]=useState('');
  const [test,setTest]=useState<{id:string;recipient:string;subject:string}|null>(null);
@@ -66,7 +80,7 @@ export function NotesStudioEditor({initialNotes,deliveryEnabled,cloudPhotosEnabl
  const [history,setHistory]=useState<HistoricalNote[]|null>(null);
  const [historyOpen,setHistoryOpen]=useState(false);
  const [historySelected,setHistorySelected]=useState<number|null>(null);
- const [month,setMonth]=useState(()=>{const today=new Date();return new Date(today.getFullYear(),today.getMonth(),1);});
+ const [month,setMonth]=useState(()=>{const today=newYorkInput(new Date().toISOString());return new Date(Number(today.slice(0,4)),Number(today.slice(5,7))-1,1);});
  const selected=notes.find(n=>n.id===selection);
  const dirty=JSON.stringify(draft)!==JSON.stringify(saved)||pendingPhoto!==null;
  // Parity with the verified local NoteEditor: protect unsaved memoir text.
@@ -86,7 +100,7 @@ export function NotesStudioEditor({initialNotes,deliveryEnabled,cloudPhotosEnabl
   return()=>{window.removeEventListener('beforeunload',warn);document.removeEventListener('click',navigation,true);};
  },[dirty]);
  const editable=state==='draft';
- const searched=useMemo(()=>notes.filter(n=>[n.title,n.slug,n.state].join(' ').toLowerCase().includes(search.trim().toLowerCase())),[notes,search]);
+ const searched=useMemo(()=>notes.filter(n=>[n.title,n.narrator].join(' ').toLowerCase().includes(search.trim().toLowerCase())&&(filter==='all'||(n.state==='draft'?(n.editorial_stage??'draft')===filter:n.state===filter))),[notes,search,filter]);
  const counts={drafts:notes.filter(n=>n.state==='draft').length,scheduled:notes.filter(n=>n.state==='scheduled').length,published:notes.filter(n=>n.state==='published').length};
  function guardUnsaved(){return !dirty||window.confirm('You have unsaved changes. Leave this draft without saving?');}
  async function showHistory(){
@@ -98,29 +112,29 @@ export function NotesStudioEditor({initialNotes,deliveryEnabled,cloudPhotosEnabl
   });
  }
  function choose(n:Note){
-  if(!guardUnsaved())return;
+  if(saveLock.current||busy||!guardUnsaved())return;
   photoValidationController.current?.abort();photoPickNumber.current++;
   setPendingPhoto(null);setPendingPhotoUrl(undefined);setPendingEmailData(undefined);setPhotoProblem('');setPhotoReading(false);
   setHistory(null);setHistoryOpen(false);setHistorySelected(null);
   const values={title:n.title,slug:n.slug,body:n.body,imageAlt:n.image_alt,narrator:n.narrator??'Behzad',excerpt:n.excerpt??'',imageCaption:n.image_caption??'',seoDescription:n.seo_description??'',framing:n.photo_framing??null};
   setSelection(n.id);setDraft(values);setSaved(values);setRevision(n.revision);
-  setState(n.state);setPaused(n.paused);setPreviewOpen(false);setPreviewHtml('');setEditorTab('edit');
-  setScheduleDate(n.scheduled_at?new Date(n.scheduled_at).toLocaleString('sv-SE').replace(' ','T').slice(0,16):'');
-  setTest(null);setMessage('');setView('notes');
+  setState(n.state);setPaused(n.paused);setPreviewOpen(false);setEditorTab('edit');
+  setScheduleDate(n.scheduled_at?newYorkInput(n.scheduled_at):'');
+  setTest(null);setMessage('');setSaveBlocked(false);setSaveState('idle');setView('notes');
  }
  function fresh(){
-  if(!guardUnsaved())return;
+  if(saveLock.current||busy||!guardUnsaved())return;
   photoValidationController.current?.abort();photoPickNumber.current++;
   setPendingPhoto(null);setPendingPhotoUrl(undefined);setPendingEmailData(undefined);setPhotoProblem('');setPhotoReading(false);
   setHistory(null);setHistoryOpen(false);setHistorySelected(null);
   setSelection(null);setDraft(blank);setSaved(blank);setRevision(null);setState('draft');setPaused(false);
-  setPreviewOpen(false);setPreviewHtml('');setEditorTab('edit');setTest(null);setMessage('');setView('notes');
+  setPreviewOpen(false);setEditorTab('edit');setTest(null);setMessage('');setSaveBlocked(false);setSaveState('idle');setView('notes');
  }
- function incorporate(n:Note){
+ function incorporate(n:Note,snapshot?:Draft){
   setHistory(null);setHistorySelected(null);
   setNotes(prev=>[n,...prev.filter(x=>x.id!==n.id)]);
   const values={title:n.title,slug:n.slug,body:n.body,imageAlt:n.image_alt,narrator:n.narrator??'Behzad',excerpt:n.excerpt??'',imageCaption:n.image_caption??'',seoDescription:n.seo_description??'',framing:n.photo_framing??null};
-  setSelection(n.id);setDraft(values);setSaved(values);setRevision(n.revision);setState(n.state);setPaused(n.paused);
+  setSelection(n.id);if(!snapshot||JSON.stringify(latestDraft.current)===JSON.stringify(snapshot)){setDraft(values);}setSaved(values);setRevision(n.revision);setState(n.state);setPaused(n.paused);
   setTest(null);
  }
  async function selectPhotograph(file:File){
@@ -150,17 +164,66 @@ export function NotesStudioEditor({initialNotes,deliveryEnabled,cloudPhotosEnabl
   }
  }
  async function run(fn:()=>Promise<void>){
-  if(busy)return;
-  setBusy(true);setMessage('');
+  if(busy||saveLock.current)return;
+  saveLock.current=true;setBusy(true);setMessage('');
   try{await fn();}catch(error){setMessage(error instanceof Error?error.message:'The operation was unavailable.');}
-  finally{setBusy(false);}
+  finally{saveLock.current=false;setBusy(false);}
  }
+
+ async function saveDraft(automatic=false){
+  if(saveLock.current||busy||!editable)return;
+  if(automatic&&(pendingPhoto||photoReading||saveBlocked||!validAutosave(draft)))return;
+  if(!dirty){setSaveState('idle');return;}
+  const snapshot=draft;
+  saveLock.current=true;setSaveState('saving');if(!automatic)setBusy(true);
+  try{
+        if(photoReading)throw Error('Photograph check is still in progress.');
+        // Prepare the online copy before saving text, minimizing partial saves.
+        // Before saving Note text, prepare only the legacy copy if cloud is unavailable.
+        const prepared=pendingPhoto&&!cloudPhotosEnabled?await prepareLocalPhotoUpload(pendingPhoto):null;
+        const hash=pendingPhoto&&cloudPhotosEnabled?Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await pendingPhoto.arrayBuffer()))).map(v=>v.toString(16).padStart(2,'0')).join(''):null;
+        const result=await action({action:'save',id:selection,revision,draft:snapshot});
+        if(pendingPhoto&&cloudPhotosEnabled&&hash){
+         try{
+          const beginResponse=await fetch('/api/admin/notes-studio/photo/cloud',{method:'POST',credentials:'same-origin',cache:'no-store',
+           headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'begin',noteId:result.note.id,revision:result.note.revision,size:pendingPhoto.size,mime:pendingPhoto.type,sha256:hash})});
+          const begin=await beginResponse.json();
+          if(!beginResponse.ok)throw Error(begin.error||'Private original upload authorization failed.');
+          const uploaded=await fetch(begin.url,{method:'PUT',headers:{'Content-Type':pendingPhoto.type},body:pendingPhoto});
+          if(!uploaded.ok)throw Error('The original image could not be uploaded to private storage.');
+          const finishResponse=await fetch('/api/admin/notes-studio/photo/cloud',{method:'POST',credentials:'same-origin',cache:'no-store',
+           headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'finalize',uploadId:begin.uploadId,noteId:result.note.id,alt:draft.imageAlt})});
+          const finish=await finishResponse.json();
+          if(!finishResponse.ok)throw Error(finish.error||'The original image was uploaded but could not be attached.');
+          incorporate(finish.note);setPendingPhoto(null);setPendingPhotoUrl(undefined);setPendingEmailData(undefined);setPhotoProblem('');
+          setMessage('Full original photograph saved in private cloud storage with a new immutable revision. No email sent.');
+         }catch(error){incorporate(result.note,snapshot);throw Error((error instanceof Error?error.message:'Photograph upload failed')+' The Note text was saved, but the image was not attached. Re-select the photo and try again.');}
+        }else if(prepared){
+         const form=new FormData();
+         form.set('photograph',prepared.file);form.set('noteId',result.note.id);form.set('revision',String(result.note.revision));form.set('alt',draft.imageAlt);
+         const response=await fetch('/api/admin/notes-studio/photo',{method:'POST',body:form,credentials:'same-origin',cache:'no-store'});
+         const upload=await response.json();
+         if(!response.ok){incorporate(result.note,snapshot);throw Error((upload.error||'Photograph upload failed.')+' The Note text was saved, but the photo was not. Select the photograph again.');}
+         incorporate(upload.note);setPendingPhoto(null);setPendingPhotoUrl(undefined);setPendingEmailData(undefined);setPhotoProblem('');
+         setMessage(prepared.optimized?'Private Note saved with an optimized JPEG copy; original file on computer unchanged. Nothing sent.':'Note and photograph saved privately. Nothing published or sent.');
+        }else{
+         incorporate(result.note,snapshot);setMessage('Private revision saved. No publication or email sent.');
+        }
+
+   setSaveState('idle');setSaveBlocked(false);
+  }catch(error){setSaveState('failed');setSaveBlocked(true);setMessage(error instanceof Error?error.message:'Save failed. Your text remains in the editor.');}
+  finally{saveLock.current=false;if(!automatic)setBusy(false);}
+ }
+ useEffect(()=>{
+  if(!dirty||!editable||view!=='notes'||busy||saveBlocked||pendingPhoto||photoReading||!validAutosave(draft))return;
+  const timer=setTimeout(()=>void saveDraft(true),1600);
+  return()=>clearTimeout(timer);
+ },[draft,saved,revision,dirty,editable,view,busy,saveBlocked,pendingPhoto,photoReading,saveState]);
  function edit<K extends keyof Draft>(key:K,value:Draft[K]){setDraft(v=>({...v,[key]:value}));setPreviewOpen(false);setTest(null);}
  function openView(next:View){
   if(next!==view&&view==='notes'&&!guardUnsaved())return;
-  setView(next);setMessage('');
+  if(saveLock.current||busy)return;setView(next);setMessage('');
  }
- const url=selection?'/notes/'+(selected?.slug??draft.slug):'';
  const displayImage=pendingPhotoUrl??(selection&&selected?.photo_id?'/api/admin/notes-studio/photo?noteId='+encodeURIComponent(selection)+'&assetId='+encodeURIComponent(selected.photo_id):undefined);
  const imageUrl=selection&&selected?.photo_id?'/api/admin/notes-studio/photo?noteId='+encodeURIComponent(selection)+'&assetId='+encodeURIComponent(selected.photo_id):undefined;
  useEffect(()=>{
@@ -179,49 +242,39 @@ export function NotesStudioEditor({initialNotes,deliveryEnabled,cloudPhotosEnabl
  const daysInMonth=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();
  const squares=Array.from({length:Math.ceil((firstDay+daysInMonth)/7)*7},(_,i)=>i-firstDay+1);
  const scheduled=notes.filter(n=>n.state==='scheduled'&&n.scheduled_at);
- return <div className="notes-studio-workspace mt-2 overflow-hidden rounded-2xl border border-[#ded3c3] bg-[#f8f4ed] text-[#172d42] shadow-[0_16px_46px_rgba(21,37,50,0.05)]">
+ return <div data-focus={focus} className="notes-studio-workspace mt-2 overflow-hidden rounded-2xl border border-[#ded3c3] bg-[#f8f4ed] text-[#172d42] shadow-[0_16px_46px_rgba(21,37,50,0.05)]">
   <div className="notes-studio-ribbon flex flex-wrap items-center justify-between gap-3 border-b border-[#ded3c3] bg-[#fffdf8] px-4 py-3 md:px-6">
    <p className="flex items-center gap-2 text-xs font-medium text-[#665c4b]"><StudioIcon name="lock"/>Private editorial workspace · Drafts stay private until you publish</p>
    <div className="flex flex-wrap items-center gap-2"><span className="inline-flex items-center gap-1.5 rounded-full border border-[#ded3c3] bg-[#faf3e7] px-3 py-1.5 text-[11px] font-medium text-[#755e42]"><StudioIcon name="lock"/>{deliveryEnabled?'Public delivery enabled':'Public delivery off'}</span><button type="button" className={primary+' studio-new-note gap-2'} onClick={fresh}><StudioIcon name="plus"/>New Note</button></div>
   </div>
-  <div className="grid min-h-[760px] lg:grid-cols-[175px_minmax(0,1fr)] 2xl:grid-cols-[190px_minmax(0,1fr)]">
-   <aside className="notes-studio-sidebar border-b border-[#d8ccb8] bg-[#eee7db] px-4 py-6 text-[#37404a] lg:border-b-0 lg:border-r lg:border-r-[#d8ccb8]">
-    <div className="mb-5 border-b border-[#d7caba] px-2 pb-5">
-     <p className="whitespace-nowrap font-serif text-[20px] leading-tight text-[#283541]">Editorial desk</p>
-     <p className="mt-1 text-[10px] tracking-wide text-[#786d60]">Write · Preview · Publish</p>
-    </div>
-    <nav aria-label="Notes Studio sections" className="mt-4 flex flex-wrap gap-1 lg:flex-col">
-     {([['notes','All Notes','notes'],['calendar','Publication Calendar','calendar'],['delivery','Delivery & Status','mail']] as const).map(([key,label,icon])=><button key={key} type="button" onClick={()=>openView(key)} aria-current={view===key?'page':undefined} className={'flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-[12px] transition sm:w-auto lg:w-full '+(view===key?'studio-nav-active bg-[#fffaf2] font-semibold text-[#24313d] shadow-sm':'studio-nav-inactive text-[#4d534f] hover:bg-[#e3d8c8]')}><StudioIcon name={icon}/>{label}</button>)}
-    </nav>
-    <div className="mt-8 hidden border-t border-[#d7caba] pt-6 lg:block"><p className="px-3 text-[10px] uppercase tracking-[0.17em] text-[#7e705f]">At a glance</p><dl className="mt-3 space-y-3 px-3 text-xs"><div className="flex justify-between"><dt>Drafts</dt><dd className="studio-stat-number">{counts.drafts}</dd></div><div className="flex justify-between"><dt>Scheduled</dt><dd className="studio-stat-number">{counts.scheduled}</dd></div><div className="flex justify-between"><dt>Published</dt><dd className="studio-stat-number">{counts.published}</dd></div></dl></div>
-    <a href="/admin" className="mt-9 hidden border-t border-[#d7caba] px-3 pt-5 text-xs text-[#665b4d] underline underline-offset-4 lg:block">Back to Dashboard</a>
-   </aside>
-   <div className="min-w-0 p-3 md:p-5 xl:p-6">
-   {view==='notes'&&<div className="grid gap-4 xl:grid-cols-[minmax(175px,0.55fr)_minmax(0,2.45fr)] 2xl:grid-cols-[minmax(210px,0.58fr)_minmax(0,2.42fr)]">
+  <nav aria-label="Notes Studio sections" className="studio-section-switcher">
+ {([['notes','All Notes','notes'],['calendar','Publication Calendar','calendar'],['delivery','Delivery & Status','mail']] as const).map(([key,label,icon])=><button key={key} type="button" onClick={()=>openView(key)} aria-current={view===key?'page':undefined}><StudioIcon name={icon}/>{label}</button>)}
+ </nav><div><div className="min-w-0">
+   {view==='notes'&&<div className="studio-editorial-grid">
     <section className={panel+' notes-studio-notes-panel self-start p-4'}>
-     <div className="flex items-center justify-between gap-3"><h3 className="flex items-center gap-2 font-serif text-xl"><StudioIcon name="notes" className="text-[#967743]"/>My Notes</h3><span className="text-xs text-[#81776b]">{notes.length} total</span></div>
+     <div className="flex items-center justify-between gap-3"><h3 className="flex items-center gap-2 font-serif text-xl"><StudioIcon name="notes" className="text-[#967743]"/>My Notes</h3><button type="button" className={primary+' studio-new-note'} disabled={busy||saveState==='saving'} onClick={fresh}><StudioIcon name="plus"/> New Note</button></div>
      <label htmlFor="studio-search" className="sr-only">Search Notes</label>
-     <input id="studio-search" className={field+' text-sm'} placeholder="Search Notes..." value={search} onChange={e=>setSearch(e.target.value)}/>
-     <div className="mt-4 max-h-[630px] space-y-2 overflow-y-auto">
-     {searched.length===0?<div className="rounded-lg border border-dashed border-[#d6cbb9] p-5 text-center"><p className="font-serif text-lg">{notes.length?'No matching Notes':'Your Notes will appear here'}</p><p className="mt-2 text-xs text-[#81766a]">Choose New Note to begin a draft.</p></div>:searched.map(note=><button key={note.id} type="button" onClick={()=>choose(note)} aria-current={selection===note.id?'true':undefined} className={'studio-note-card block w-full rounded-lg border p-3.5 text-left transition '+(selection===note.id?'border-[#af8b58] bg-[#f7efe1]':'border-[#ebe2d6] bg-white hover:border-[#bdab92]')}>
-       <div className="flex flex-wrap justify-between gap-2"><Pill note={note}/><span className="text-[10px] text-[#81766a]">{displayDate(note.updated_at??note.created_at)}</span></div>
-       <strong className="mt-2 block break-words font-serif text-lg font-normal leading-snug">{titleFor(note)}</strong>
-       <p className="mt-1 text-[11px] text-[#81766a]">Revision {note.revision} · {countWords(note.body)} words</p>
-       <span className="mt-2 block text-[11px] font-medium text-[#795f3b]">Edit / Review →</span>
+     <input id="studio-search" className={field+' text-sm'} placeholder="Search title or narrator…" value={search} onChange={e=>setSearch(e.target.value)}/>
+     <p className="studio-archive-intro">A personal and editorial archive of shared memories, in progress.</p>
+ <div className="studio-archive-filters">{(['all','draft','review','ready','scheduled','published'] as const).map(key=><button key={key} type="button" aria-pressed={filter===key} onClick={()=>setFilter(key)}>{key==='all'?'All':key==='scheduled'?'Scheduled':key==='published'?'Published':editorialLabels[key]} ({notes.filter(n=>key==='all'||(n.state==='draft'?(n.editorial_stage??'draft')===key:n.state===key)).length})</button>)}</div>
+ <div className="studio-archive-list mt-4 space-y-2 overflow-y-auto">
+     {searched.length===0?<div className="rounded-lg border border-dashed border-[#d6cbb9] p-5 text-center"><p className="font-serif text-lg">{notes.length?'No matching Notes':'Your Notes will appear here'}</p><p className="mt-2 text-xs text-[#81766a]">Choose New Note to begin a draft.</p></div>:searched.map(note=><button key={note.id} type="button" onClick={()=>choose(note)} aria-current={selection===note.id?'true':undefined} className={'studio-note-card flex w-full gap-3 rounded-lg border p-3.5 text-left transition '+(selection===note.id?'border-[#af8b58] bg-[#f7efe1]':'border-[#ebe2d6] bg-white hover:border-[#bdab92]')}>
+       {note.photo_id?<img className="studio-archive-thumb" src={'/api/admin/notes-studio/photo?noteId='+encodeURIComponent(note.id)+'&assetId='+encodeURIComponent(note.photo_id)} alt=""/>:<span className="studio-archive-thumb studio-photo-placeholder" aria-hidden="true"><StudioIcon name="pen"/></span>}
+       <div className="min-w-0"><strong className="block break-words font-serif text-lg leading-snug">{titleFor(note)}</strong><p className="mt-2 text-sm">{note.narrator??'Behzad'} <Pill note={note}/></p><p className="mt-2 text-xs text-[#81766a]">{savedTime(note.updated_at??note.created_at)??'Saved time unavailable'}</p></div>
       </button>)}
      </div>
     </section>
     <section className={panel+' notes-studio-editor-panel min-w-0 p-4 md:p-6'}>
      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#e5daca] pb-5">
-      <div><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#9b7a43]">{selection?'NOTE EDITOR · REVISION '+revision:'NEW DRAFT'}</p><h3 className="mt-1 flex items-center gap-2 font-serif text-[26px] leading-tight"><StudioIcon name="note" className="h-6 w-6 text-[#a58554]"/>{selection?(selected?.title??draft.title):'An unwritten Note'}</h3></div>
-      <span className="rounded-md bg-[#f3ede3] px-3 py-1.5 text-xs text-[#756b5e]">{selection?state.toUpperCase():'UNSAVED'}{dirty?' · Unsaved changes':''}</span>
+      <div><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#9b7a43]">{selection?'NOTE EDITOR · REVISION '+revision:'NEW DRAFT'}</p><h3 className="mt-1 flex items-center gap-2 font-serif text-[26px] leading-tight"><StudioIcon name="note" className="h-6 w-6 text-[#a58554]"/>{draft.title||'An unwritten Note'}</h3></div>
+      <div className="studio-save-state"><span role="status" aria-live="polite">{saveState==='saving'?'Saving…':saveState==='failed'?'Save failed':dirty?'Unsaved changes':selection?'All changes saved':'New draft'}</span><span>Word count: {countWords(draft.body).toLocaleString()} · Revision {revision??'—'}</span><button type="button" onClick={()=>setFocus(v=>!v)} aria-pressed={focus}>{focus?'Exit Focus Mode':'Focus Mode'}</button></div>
      </div>
 
      <div role="tablist" aria-label="Draft views" className="mt-5 flex flex-wrap gap-1.5 border-b border-[#ded1ba]">
       {([['edit','Editor'],['website','Website preview'],['email','Email preview']] as const).map(([key,label],index,tabs)=><button key={key} type="button" role="tab" id={'studio-tab-'+key} aria-controls={'studio-panel-'+key} aria-selected={editorTab===key} tabIndex={editorTab===key?0:-1} onClick={()=>setEditorTab(key)} onKeyDown={event=>{const next=event.key==='ArrowRight'?(index+1)%3:event.key==='ArrowLeft'?(index+2)%3:event.key==='Home'?0:event.key==='End'?2:-1;if(next>=0){event.preventDefault();setEditorTab(tabs[next][0]);document.getElementById('studio-tab-'+tabs[next][0])?.focus();}}} className={'min-h-11 rounded-t border border-b-0 px-4 py-2.5 text-[13px] font-semibold transition '+(editorTab===key?'studio-tab-active border-[#17232c] bg-[#17232c] text-[#faf6ee]':'studio-tab-inactive border-[#d5c7ae] bg-[#fffdf8] text-[#606364] hover:bg-[#f0e8da]')}><StudioIcon name={key==='edit'?'pen':key==='website'?'monitor':'mail'} className="mr-2"/>{label}</button>)}
      </div>
      <section id="studio-panel-edit" role="tabpanel" aria-labelledby="studio-tab-edit" hidden={editorTab!=='edit'} className="pt-6">
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(245px,285px)] 2xl:grid-cols-[minmax(0,1fr)_minmax(285px,320px)]">
+      <div className="studio-manuscript-fields">
        <div className="min-w-0 space-y-4">
         <label className="block text-[13px] font-semibold">Title<input className={field} maxLength={160} value={draft.title} disabled={!editable||busy} onChange={e=>setDraft(v=>({...v,title:e.target.value,slug:(!v.slug||v.slug===slugFromTitle(v.title))?slugFromTitle(e.target.value):v.slug}))}/></label>
         <label className="block text-[13px] font-semibold">Narrator<select className={field} value={draft.narrator} disabled={!editable||busy} onChange={e=>edit('narrator',e.target.value as 'Behzad'|'Steven')}><option value="Behzad">Behzad</option><option value="Steven">Steven</option></select></label>
@@ -265,40 +318,7 @@ export function NotesStudioEditor({initialNotes,deliveryEnabled,cloudPhotosEnabl
        </aside>
       </div>
       <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-[#ded1ba] pt-5">
-       <button type="button" className={primary} disabled={!editable||busy} onClick={()=>run(async()=>{
-        if(photoReading)throw Error('Photograph check is still in progress.');
-        // Prepare the online copy before saving text, minimizing partial saves.
-        // Before saving Note text, prepare only the legacy copy if cloud is unavailable.
-        const prepared=pendingPhoto&&!cloudPhotosEnabled?await prepareLocalPhotoUpload(pendingPhoto):null;
-        const hash=pendingPhoto&&cloudPhotosEnabled?Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await pendingPhoto.arrayBuffer()))).map(v=>v.toString(16).padStart(2,'0')).join(''):null;
-        const result=await action({action:'save',id:selection,revision,draft});
-        if(pendingPhoto&&cloudPhotosEnabled&&hash){
-         try{
-          const beginResponse=await fetch('/api/admin/notes-studio/photo/cloud',{method:'POST',credentials:'same-origin',cache:'no-store',
-           headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'begin',noteId:result.note.id,revision:result.note.revision,size:pendingPhoto.size,mime:pendingPhoto.type,sha256:hash})});
-          const begin=await beginResponse.json();
-          if(!beginResponse.ok)throw Error(begin.error||'Private original upload authorization failed.');
-          const uploaded=await fetch(begin.url,{method:'PUT',headers:{'Content-Type':pendingPhoto.type},body:pendingPhoto});
-          if(!uploaded.ok)throw Error('The original image could not be uploaded to private storage.');
-          const finishResponse=await fetch('/api/admin/notes-studio/photo/cloud',{method:'POST',credentials:'same-origin',cache:'no-store',
-           headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'finalize',uploadId:begin.uploadId,noteId:result.note.id,alt:draft.imageAlt})});
-          const finish=await finishResponse.json();
-          if(!finishResponse.ok)throw Error(finish.error||'The original image was uploaded but could not be attached.');
-          incorporate(finish.note);setPendingPhoto(null);setPendingPhotoUrl(undefined);setPendingEmailData(undefined);setPhotoProblem('');
-          setMessage('Full original photograph saved in private cloud storage with a new immutable revision. No email sent.');
-         }catch(error){incorporate(result.note);throw Error((error instanceof Error?error.message:'Photograph upload failed')+' The Note text was saved, but the image was not attached. Re-select the photo and try again.');}
-        }else if(prepared){
-         const form=new FormData();
-         form.set('photograph',prepared.file);form.set('noteId',result.note.id);form.set('revision',String(result.note.revision));form.set('alt',draft.imageAlt);
-         const response=await fetch('/api/admin/notes-studio/photo',{method:'POST',body:form,credentials:'same-origin',cache:'no-store'});
-         const upload=await response.json();
-         if(!response.ok){incorporate(result.note);throw Error((upload.error||'Photograph upload failed.')+' The Note text was saved, but the photo was not. Select the photograph again.');}
-         incorporate(upload.note);setPendingPhoto(null);setPendingPhotoUrl(undefined);setPendingEmailData(undefined);setPhotoProblem('');
-         setMessage(prepared.optimized?'Private Note saved with an optimized JPEG copy; original file on computer unchanged. Nothing sent.':'Note and photograph saved privately. Nothing published or sent.');
-        }else{
-         incorporate(result.note);setMessage('Private revision saved. No publication or email sent.');
-        }
-       })}><StudioIcon name="save" className="mr-2"/>{busy?'Saving…':'Save private draft'}</button>
+       <button type="button" className={primary} disabled={!editable||busy||saveState==='saving'} onClick={()=>void saveDraft()}><StudioIcon name="save" className="mr-2"/>{busy?'Saving…':'Save Draft'}</button>
        {selection&&savedTime(selected?.updated_at)&&<p className="min-w-0 flex-1 text-xs leading-5 text-[#675a48]" aria-live="polite"><time className="font-semibold text-[#203347]" dateTime={selected?.updated_at}>{savedTime(selected?.updated_at)}</time><span className="block text-[#776f63]">Private revision · Nothing published or sent{dirty?' · Unsaved changes remain':''}</span></p>}
       </div>
      </section>
@@ -310,14 +330,41 @@ export function NotesStudioEditor({initialNotes,deliveryEnabled,cloudPhotosEnabl
       <p className="mb-4 text-xs leading-5 text-[#606364]">Current editor text, including unsaved changes. No email is sent from this preview.</p>
       <StudioEmailPreview draft={draft} image={pendingEmailData??emailImage}/>
      </section>
+    </section>
+    <aside className="studio-live-previews">
+     <div className="studio-preview-device" role="group" aria-label="Preview size">{(['desktop','mobile'] as const).map(size=><button type="button" key={size} aria-pressed={device===size} onClick={()=>setDevice(size)}>{size==='desktop'?'Desktop':'Mobile'}</button>)}</div>
+     <section className={panel+' studio-mini-preview'}><header><h3><StudioIcon name="monitor"/> Website Preview</h3><button type="button" onClick={()=>{setPreviewMode('website');setPreviewOpen(true);}}>Expand ↗</button></header><div className="studio-preview-window" data-device={device}><StudioReadingPreview draft={draft} image={displayImage}/></div></section>
+     <section className={panel+' studio-mini-preview'}><header><h3><StudioIcon name="mail"/> Email Preview</h3><button type="button" onClick={()=>{setPreviewMode('email');setPreviewOpen(true);}}>Expand ↗</button></header><div className="studio-preview-window" data-device={device}><StudioEmailPreview draft={draft} image={pendingEmailData??emailImage}/></div></section>
+    </aside>
+    <section className={panel+' studio-publication-panel p-4'}>
+     <h3 className="font-serif text-xl"><StudioIcon name="pen"/> Publication Workflow</h3>
+     <div className="studio-workflow-actions"><button className={primary} disabled={!editable||busy||saveState==='saving'} onClick={()=>void saveDraft()}><StudioIcon name="save"/> Save Draft</button>
+     <label className="block text-sm">Editorial Review<select className={field} value={selected?.editorial_stage??'draft'} disabled={!selection||!editable||dirty||busy||saveState==='saving'} onChange={e=>void run(async()=>{const result=await action({action:'editorial',id:selection,revision,stage:e.target.value});incorporate(result.note);setMessage('Editorial status updated. Nothing published or sent.');})}>{Object.entries(editorialLabels).map(([value,label])=><option key={value} value={value}>{label==='Ready'?'Ready to Publish':label}</option>)}</select></label>
+     <button className={primary} disabled={!selection||!editable||dirty||busy||saveState==='saving'||!deliveryEnabled||selected?.editorial_stage!=='ready'} onClick={()=>void run(async()=>{if(!window.confirm('Publish this saved Note now and queue delivery to all active subscribers?'))return;const result=await action({action:'publishNow',id:selection,revision,confirm:true});incorporate(result.note);setMessage('Note published. Delivery is queued for the existing worker.');})}>Publish Now</button>
+     {!deliveryEnabled&&<p className="text-xs text-[#6b6658]">Public delivery is off. Publishing and scheduling remain locked.</p>}
+     {state!=='published'&&<button className={secondary} disabled>Pause Delivery</button>}</div>
+     {selection&&editable&&<details className="mt-7 border-t border-[#e5daca] pt-5"><summary className="cursor-pointer font-serif text-xl">Send a test email</summary>
+       <p className="mt-3 text-xs text-[#786e61]">One manually entered recipient. Test delivery requires reviewing the exact address and a second confirmation.</p>
+       <label className="mt-4 block text-xs font-semibold">Test recipient<input type="email" className={field} value={testEmail} onChange={e=>{setTestEmail(e.target.value);setTest(null);}} disabled={busy} placeholder="your-test-email@example.com"/></label>
+       {!test?<button className={secondary+' mt-3'} disabled={!testEmail||busy||dirty} onClick={()=>run(async()=>{const x=await action({action:'testPrepare',id:selection,recipient:testEmail});setTest(x.test);setMessage('Check the recipient and subject before sending.');})}>Review test</button>:
+       <div className="mt-4 rounded-lg border border-[#dac9b2] bg-[#faf4e9] p-4 text-sm"><p>To: <strong>{test.recipient}</strong></p><p className="mt-1">Subject: {test.subject}</p><button className={primary+' mt-4'} disabled={busy} onClick={()=>run(async()=>{const x=await action({action:'testConfirm',testId:test.id,recipient:test.recipient,confirm:true});setMessage('Test attempt: '+x.test.state+'. Check the recipient inbox. Do not retry uncertain attempts.');setTest(null);})}>Confirm one TEST email</button></div>}
+      </details>}
+     {selection&&editable&&<details className="mt-5 border-t border-[#e5daca] pt-5"><summary className="cursor-pointer font-serif text-xl">Schedule publication</summary>
+       <p className="mt-3 text-xs text-[#786e61]">Scheduling locks the saved revision. Current Cron checks once daily at 03:00 UTC, not at the exact minute. Public delivery is {deliveryEnabled?'enabled':'disabled'}.</p>
+       <label className="mt-3 block text-sm">New York date and time<input type="datetime-local" className={field} value={scheduleDate} onChange={e=>setScheduleDate(e.target.value)}/></label>
+       <button className={secondary+' mt-3'} disabled={busy||dirty||!scheduleDate||!deliveryEnabled} onClick={()=>run(async()=>{if(!window.confirm('Lock the Note and schedule publication for all active subscribers?'))return;const x=await action({action:'schedule',id:selection,revision,scheduledAt:newYorkSchedule(scheduleDate),confirm:true});incorporate(x.note);setMessage('Note scheduled.');})}>Confirm schedule</button>
+       {!deliveryEnabled&&<p className="mt-2 text-xs text-[#9a6e35]">Scheduling is temporarily locked while public delivery is disabled. Drafts, previews and individual tests are available.</p>}
+      </details>}
+     {selection&&state==='scheduled'&&<div className="mt-6 border-t border-[#e5daca] pt-5"><p className="text-sm">Scheduled for {displayDate(selected?.scheduled_at)}</p><button className={secondary+' mt-3'} disabled={busy} onClick={()=>run(async()=>{const x=await action({action:'cancel',id:selection});incorporate(x.note);setMessage('Schedule cancelled.');})}>Cancel schedule</button></div>}
+     {selection&&state==='published'&&<div className="mt-6 border-t border-[#e5daca] pt-5"><button className={secondary} disabled={busy} onClick={()=>run(async()=>{const x=await action({action:'pause',id:selection,paused:!paused});incorporate(x.note);setMessage(x.note.paused?'Remaining delivery paused.':'Remaining delivery resumed.');})}>{paused?'Resume remaining delivery':'Pause remaining delivery'}</button></div>}
      {selection&&<section className="mt-7 border-t border-[#e5daca] pt-5">
        <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h4 className="font-serif text-xl">Revision history</h4><p className="mt-1 text-xs text-[#766c60]">Read-only snapshots of successfully saved drafts. Older saves from before history was enabled cannot be reconstructed.</p></div>
-        <button type="button" className={secondary} disabled={busy} onClick={()=>{if(historyOpen){setHistoryOpen(false);}else{void showHistory();}}}>{historyOpen?'Close history':'View saved revisions'}</button>
+        <button type="button" className={secondary} disabled={busy} onClick={()=>{if(historyOpen){setHistoryOpen(false);}else{void showHistory();}}}>{historyOpen?'Close history':'View All Revisions'}</button>
        </div>
        {historyOpen&&<div className="mt-4 grid gap-4 rounded-lg border border-[#ddd1be] bg-[#faf7f1] p-4 md:grid-cols-[minmax(165px,.65fr)_minmax(0,1.35fr)]">
         <div className="max-h-[340px] space-y-2 overflow-y-auto">
-         {history===null?<p className="text-sm">Loading saved revisions…</p>:history.length===0?<p className="text-sm">No revision snapshots yet.</p>:history.map(item=><button type="button" key={item.revision} onClick={()=>setHistorySelected(item.revision)} aria-pressed={historySelected===item.revision} className={'block w-full rounded border p-3 text-left text-xs '+(historySelected===item.revision?'border-[#967849] bg-[#eee2cd]':'border-[#ded1bf] bg-[#fffdf9] hover:bg-[#f1e9da]')}>
+         {history===null?<p className="text-sm">Loading saved revisions…</p>:history.length===0?<p className="text-sm">No revision snapshots yet.</p>:history.slice(0,allHistory?history.length:5).map(item=><button type="button" key={item.revision} onClick={()=>setHistorySelected(item.revision)} aria-pressed={historySelected===item.revision} className={'block w-full rounded border p-3 text-left text-xs '+(historySelected===item.revision?'border-[#967849] bg-[#eee2cd]':'border-[#ded1bf] bg-[#fffdf9] hover:bg-[#f1e9da]')}>
           <strong className="block text-sm">Revision {item.revision}</strong><span className="mt-1 block">{savedTime(item.saved_at)??'Saved date unavailable'}</span>
          </button>)}
         </div>
@@ -327,33 +374,21 @@ export function NotesStudioEditor({initialNotes,deliveryEnabled,cloudPhotosEnabl
           <h5 className="mt-2 font-serif text-2xl">{item.title}</h5>
           {item.photo_id&&<img className="mt-3 max-h-[220px] max-w-full object-contain" src={'/api/admin/notes-studio/photo?noteId='+encodeURIComponent(item.note_id)+'&assetId='+encodeURIComponent(item.photo_id)} alt={item.image_alt}/>}
           <div className="mt-4 whitespace-pre-wrap border-t border-[#ddd1be] pt-4 font-serif text-lg leading-[1.7]">{item.body}</div>
-          <p className="mt-5 text-xs text-[#766c60]">This snapshot is immutable. To reuse text, copy it manually into the draft editor.</p>
+          <p className="mt-5 text-xs text-[#766c60]">Restoration creates a new revision and preserves this snapshot.</p><button className={secondary+' mt-3'} disabled={!editable||dirty||busy||saveState==='saving'} onClick={()=>setConfirmation({title:'Restore revision '+item.revision+' as a new draft revision, including its photograph?',execute:async()=>{const result=await action({action:'restore',id:selection,revision,sourceRevision:item.revision,confirm:true});incorporate(result.note);setHistoryOpen(false);setMessage('Revision restored as a new private draft.');}})}>Restore Revision {item.revision}</button>
          </article>)(history.find(item=>item.revision===historySelected)!):<p className="text-sm text-[#766c60]">Choose a saved revision to review its original text.</p>}
         </div>
        </div>}
      </section>}
-     {selection&&editable&&<details className="mt-7 border-t border-[#e5daca] pt-5"><summary className="cursor-pointer font-serif text-xl">Send a test email</summary>
-       <p className="mt-3 text-xs text-[#786e61]">One manually entered recipient. Test delivery requires reviewing the exact address and a second confirmation.</p>
-       <label className="mt-4 block text-xs font-semibold">Test recipient<input type="email" className={field} value={testEmail} onChange={e=>{setTestEmail(e.target.value);setTest(null);}} disabled={busy} placeholder="your-test-email@example.com"/></label>
-       {!test?<button className={secondary+' mt-3'} disabled={!testEmail||busy||dirty} onClick={()=>run(async()=>{const x=await action({action:'testPrepare',id:selection,recipient:testEmail});setTest(x.test);setMessage('Check the recipient and subject before sending.');})}>Review test</button>:
-       <div className="mt-4 rounded-lg border border-[#dac9b2] bg-[#faf4e9] p-4 text-sm"><p>To: <strong>{test.recipient}</strong></p><p className="mt-1">Subject: {test.subject}</p><button className={primary+' mt-4'} disabled={busy} onClick={()=>run(async()=>{const x=await action({action:'testConfirm',testId:test.id,recipient:test.recipient,confirm:true});setMessage('Test attempt: '+x.test.state+'. Check the recipient inbox. Do not retry uncertain attempts.');setTest(null);})}>Confirm one TEST email</button></div>}
-      </details>}
-     {selection&&editable&&<details className="mt-5 border-t border-[#e5daca] pt-5"><summary className="cursor-pointer font-serif text-xl">Schedule publication</summary>
-       <p className="mt-3 text-xs text-[#786e61]">Scheduling locks the saved revision. Current Cron checks once daily at 03:00 UTC, not at the exact minute. Public delivery is {deliveryEnabled?'enabled':'disabled'}.</p>
-       <input type="datetime-local" className={field} value={scheduleDate} onChange={e=>setScheduleDate(e.target.value)}/>
-       <button className={secondary+' mt-3'} disabled={busy||dirty||!scheduleDate||!deliveryEnabled} onClick={()=>run(async()=>{if(!window.confirm('Lock the Note and schedule publication for all active subscribers?'))return;const x=await action({action:'schedule',id:selection,revision,scheduledAt:new Date(scheduleDate).toISOString(),confirm:true});incorporate(x.note);setMessage('Note scheduled.');})}>Confirm schedule</button>
-       {!deliveryEnabled&&<p className="mt-2 text-xs text-[#9a6e35]">Scheduling is temporarily locked while public delivery is disabled. Drafts, previews and individual tests are available.</p>}
-      </details>}
-     {selection&&state==='scheduled'&&<div className="mt-6 border-t border-[#e5daca] pt-5"><p className="text-sm">Scheduled for {displayDate(selected?.scheduled_at)}</p><button className={secondary+' mt-3'} disabled={busy} onClick={()=>run(async()=>{const x=await action({action:'cancel',id:selection});incorporate(x.note);setMessage('Schedule cancelled.');})}>Cancel schedule</button></div>}
-     {selection&&state==='published'&&<div className="mt-6 border-t border-[#e5daca] pt-5"><button className={secondary} disabled={busy} onClick={()=>run(async()=>{const x=await action({action:'pause',id:selection,paused:!paused});incorporate(x.note);setMessage(x.note.paused?'Remaining delivery paused.':'Remaining delivery resumed.');})}>{paused?'Resume remaining delivery':'Pause remaining delivery'}</button></div>}
+     <StudioPublicationCalendar notes={notes} month={month} onMonth={setMonth} onChoose={choose} onExpand={()=>openView('calendar')}/>
+     {saveState==='failed'&&selection&&<button type="button" className={secondary+' mt-3'} disabled={busy} onClick={()=>setConfirmation({title:'Discard your unsaved editor changes and reload the latest saved Note? Copy any text you need first.',execute:async()=>{const result=await action({action:'read',id:selection});incorporate(result.note);setPendingPhoto(null);setPendingPhotoUrl(undefined);setPendingEmailData(undefined);setSaveBlocked(false);setSaveState('idle');setMessage('Latest saved draft loaded.');}})}>Reload saved draft</button>}
      <p role="status" aria-live="polite" className="mt-6 text-sm text-[#8b6535]">{message}</p>
     </section>
    </div>}
    {view==='calendar'&&<section className={panel+' p-5 md:p-8'}>
      <div className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#967743]">PUBLICATION PLAN</p><h3 className="mt-1 font-serif text-3xl">Publication Calendar</h3></div><div className="flex items-center gap-2"><button className={secondary} aria-label="Previous month" onClick={()=>setMonth(v=>new Date(v.getFullYear(),v.getMonth()-1,1))}>‹</button><span className="min-w-[120px] text-center text-sm font-medium">{month.toLocaleDateString('en-US',{month:'long',year:'numeric'})}</span><button className={secondary} aria-label="Next month" onClick={()=>setMonth(v=>new Date(v.getFullYear(),v.getMonth()+1,1))}>›</button></div></div>
-     <p className="mt-3 text-sm text-[#84766a]">Scheduled and published Notes are shown on their intended New York calendar day. Nothing is mailed from this view.</p>
+     <p className="mt-3 text-sm text-[#84766a]">Scheduled Notes show planned New York dates; published Notes show actual publication dates. The daily Cron does not promise exact-minute delivery.</p>
      <div className="mt-6 grid grid-cols-7 border-l border-t border-[#ded3c3] text-center text-[10px] font-semibold uppercase tracking-[0.1em] text-[#857a6b]">{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=><div key={d} className="border-b border-r border-[#ded3c3] bg-[#f4eee5] py-3">{d}</div>)}
-       {squares.map((day,i)=>{const active=day>0&&day<=daysInMonth;const dayString=active?dateKey(new Date(month.getFullYear(),month.getMonth(),day,12).toISOString()):'';const items=active?notes.filter(n=>{const date=n.state==='published'?n.published_at:n.scheduled_at;return date&&dateKey(date)===dayString;}):[];return <div key={i} className={'min-h-[85px] border-b border-r border-[#ded3c3] p-1.5 text-left md:min-h-[108px] md:p-2 '+(active?'bg-[#fffdf9]':'bg-[#f7f2eb]')}><span className="text-xs font-normal">{active?day:''}</span>{items.map(n=><button key={n.id} onClick={()=>choose(n)} className="mt-1 block w-full truncate rounded bg-[#e9ddcb] px-1.5 py-1 text-left text-[10px] normal-case tracking-normal text-[#203347]" title={n.title}>{n.title}</button>)}</div>;})}
+       {squares.map((day,i)=>{const active=day>0&&day<=daysInMonth;const dayString=active?month.getFullYear()+'-'+String(month.getMonth()+1).padStart(2,'0')+'-'+String(day).padStart(2,'0'):'';const items=active?notes.filter(n=>{const date=n.state==='published'?n.published_at:n.scheduled_at;return date&&dateKey(date)===dayString;}):[];return <div key={i} className={'min-h-[85px] border-b border-r border-[#ded3c3] p-1.5 text-left md:min-h-[108px] md:p-2 '+(active?'bg-[#fffdf9]':'bg-[#f7f2eb]')}><span className="text-xs font-normal">{active?day:''}</span>{items.map(n=><button key={n.id} onClick={()=>choose(n)} className="mt-1 block w-full truncate rounded bg-[#e9ddcb] px-1.5 py-1 text-left text-[10px] normal-case tracking-normal text-[#203347]" title={(n.state==='published'?'Published: ':'Planned: ')+n.title}>{n.state==='published'?'Published: ':'Planned: '}{n.title}</button>)}</div>;})}
      </div>
      <div className="mt-7"><h4 className="font-serif text-xl">Upcoming Notes</h4>{scheduled.length?<ul className="mt-3 divide-y divide-[#e7ddce]">{scheduled.map(n=><li key={n.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><span className="font-serif">{n.title}</span><span className="text-sm text-[#766c60]">{displayDate(n.scheduled_at)}</span><button className={secondary} onClick={()=>choose(n)}>Review</button></li>)}</ul>:<p className="mt-3 rounded-lg border border-dashed border-[#ded3c3] p-6 text-sm text-[#807569]">No Notes have been scheduled yet.</p>}</div>
     </section>}
@@ -368,5 +403,7 @@ export function NotesStudioEditor({initialNotes,deliveryEnabled,cloudPhotosEnabl
     </section>}
    </div>
   </div>
+ <dialog ref={confirmDialog} className="studio-confirm-dialog" aria-labelledby="studio-confirm-title" onCancel={e=>{e.preventDefault();setConfirmation(null);}}><h3 id="studio-confirm-title" className="font-serif text-xl">{confirmation?.title}</h3><p className="my-4 text-sm">Historical revisions remain unchanged. Nothing is published or sent.</p><div className="flex justify-end gap-3"><button type="button" className={secondary} onClick={()=>setConfirmation(null)}>Cancel</button><button type="button" className={primary} onClick={()=>{const execute=confirmation?.execute;setConfirmation(null);if(execute)void run(execute);}}>Confirm</button></div></dialog>
+ <dialog ref={previewDialog} className="studio-expanded-preview" aria-label="Expanded private preview" onCancel={e=>{e.preventDefault();setPreviewOpen(false);}}><button type="button" className={secondary} onClick={()=>setPreviewOpen(false)}>Close preview</button><p className="my-3 text-xs">Private live preview · Unsaved changes included</p><div data-device={device}>{previewOpen&&(previewMode==='website'?<StudioReadingPreview draft={draft} image={displayImage}/>:<StudioEmailPreview draft={draft} image={pendingEmailData??emailImage}/>)}</div></dialog>
  </div>;
 }
